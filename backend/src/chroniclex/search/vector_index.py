@@ -507,13 +507,15 @@ def _delete_event_rows(
 ) -> int:
     if not event_ids:
         return 0
-    result = session.execute(
-        delete(SemanticVectorIndexRecord).where(
-            SemanticVectorIndexRecord.index_key == identity.index_key,
-            SemanticVectorIndexRecord.event_id.in_(event_ids),
-        )
+    conditions = (
+        SemanticVectorIndexRecord.index_key == identity.index_key,
+        SemanticVectorIndexRecord.event_id.in_(event_ids),
     )
-    return int(result.rowcount or 0)
+    deleted_count = session.scalar(
+        select(func.count()).select_from(SemanticVectorIndexRecord).where(*conditions)
+    )
+    session.execute(delete(SemanticVectorIndexRecord).where(*conditions))
+    return int(deleted_count or 0)
 
 
 def _orphaned_row_count(
