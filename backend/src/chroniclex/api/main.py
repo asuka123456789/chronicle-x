@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Self
@@ -364,10 +366,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ingestion = IngestionService(registry=registry, graph=graph, repository=repository)
     scan_jobs = ScanJobManager()
 
+    @asynccontextmanager
+    async def lifespan(_api: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            scan_jobs.shutdown()
+
     api = FastAPI(
         title=resolved_settings.api_title,
         version=resolved_settings.api_version,
         description="Local-first API for digital life reconstruction.",
+        lifespan=lifespan,
     )
     api.state.settings = resolved_settings
     api.state.repository = repository
@@ -376,7 +386,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.state.ingestion = ingestion
     api.state.collector_catalog = registry_build.catalog
     api.state.scan_jobs = scan_jobs
-    api.add_event_handler("shutdown", scan_jobs.shutdown)
 
     @api.get("/health")
     def health() -> dict[str, int | str]:
