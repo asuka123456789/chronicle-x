@@ -1,0 +1,15 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    environment:
+      CHRONICLEX_DB: /data/chroniclex.sqlite3
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroniclex-data:/data
+
+volumes:
+  chroniclex-data:
+

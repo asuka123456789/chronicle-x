@@ -1,0 +1,236 @@
+# Chronicle X engineering roadmap
+
+This roadmap captures the follow-up work generated after the first production-foundation slice. It is organized by product risk and long-term maintainability rather than by quickest demo value.
+
+## Current foundation
+
+The repository now has a durable event-first architecture:
+
+- immutable `LifeEvent` domain schema with versioned persisted payloads, evidence, entities, relationships, and confidence,
+- plugin-facing collector contracts, built-in registry, and trusted entry-point plugin discovery,
+- filesystem, development-source, browser-history, document, and JPEG/PNG/TIFF/HEIC/HEIF photo metadata collectors,
+- event graph index plus normalized SQL entity/relationship indexes,
+- SQLAlchemy event persistence with Alembic migrations,
+- repository-backed FastAPI local API with graph rehydration after restart,
+- React/Electron/Tailwind desktop shell with a narrow native directory-picker bridge,
+- asynchronous local scan jobs with coarse progress polling and cooperative cancellation,
+- browser profile preview and explicit approval before history collection,
+- filtered and paginated event browsing backed by repository query metadata,
+- configurable document preview redaction policies and parser provenance recorded before any future embedding pipeline consumes previews,
+- deterministic life-chapter detection with source event IDs, density/project/topic boundary reasons, and preview/persist controls,
+- deterministic project-dormancy detection with source event IDs, recency thresholds, evidence-kind counts, cautious states, confidence, and preview/persist controls,
+- personal analytics timeline aggregation with source event IDs, collector provenance, event-type counts, confidence summaries, yearly buckets, and top project/interest signals,
+- local semantic search with an embedding provider abstraction, persisted/rebuildable vector indexes, source-ID-preserving results, inferred-event exclusion by default, and document-preview redaction/provenance safety gates,
+- deterministic report generation with citation-backed Markdown, omission records, optional `NarrativeGenerated` persistence, inferred-event exclusion by default, and document-preview snippet gates,
+- normalized graph browsing endpoints with index-health diagnostics and entity/relationship pagination,
+- evidence inspection panels that keep event summaries tied to source evidence,
+- a desktop graph index panel that browses entities by kind and keeps entity detail tied to supporting events/relationships,
+- a desktop semantic search panel that surfaces result scores, collector provenance, indexed fields, source-ID counts, and preview-gate decisions,
+- a desktop report generation panel that renders Markdown as text and keeps citations/omissions next to generated prose,
+- backend tests, linting, type checking, frontend type/build gates, Docker, CI, docs, examples, and benchmark harness.
+
+## Recently resolved
+
+1. **Persistent API repository and graph rehydration.**
+   - API startup now resolves `Settings`, creates the SQLite schema, opens an `EventRepository`, and rehydrates the in-memory graph from persisted events.
+   - Collector ingestion persists events before graph indexing, avoiding divergence where the API reports non-durable events.
+   - `/health` reports persisted event count and `/events` reads from the repository with bounded pagination.
+   - Acceptance evidence: `test_api_rehydrates_graph_from_persisted_events_after_restart` proves events collected before app recreation remain visible through `/health`, `/graph/summary`, and `/events`.
+
+2. **Native root selection and transparent scan jobs.**
+   - The Electron renderer keeps `nodeIntegration: false`, `contextIsolation: true`, and a sandboxed preload that exposes only platform, API base URL, and a fixed `selectDirectory()` IPC call.
+   - The backend exposes `POST /collect/filesystem/jobs`, `GET /collect/filesystem/jobs/{job_id}`, and `DELETE /collect/filesystem/jobs/{job_id}` for bounded in-process scan jobs.
+   - Filesystem and development collectors emit metadata-only progress counters and honor cooperative cancellation checks.
+   - Acceptance evidence: API, collector, and scan-job tests cover progress, completion, queued-job cancellation, collector cancellation, thread-safe graph reads/writes, and cross-thread SQLite sessions.
+
+3. **Evidence inspection for persisted events.**
+   - `/events/{event_id}` returns one normalized event for detail views.
+   - The desktop shell lists recent persisted events and shows source URI, collector, evidence confidence, event confidence, metadata, entities, relationships, and privacy notes in one inspection surface.
+   - Acceptance evidence: API tests cover event detail retrieval and 404 behavior; frontend lint/typecheck/build prove the typed evidence view compiles.
+
+4. **Browser history collection with live-profile safety.**
+   - The `browser_history` collector accepts explicit Chrome, Edge, Brave, and Firefox profile/history roots.
+   - SQLite history databases are copied to temporary files before being opened read-only, so active browser profiles are not queried directly.
+   - `WebsiteVisited` events include URL, title, domain, browser, profile, visit count, source evidence, and `copied_before_read` safety metadata.
+   - Acceptance evidence: tests cover Chromium and Firefox schema reads, standard profile discovery, root deduplication, copy-failure warnings, invalid database warnings, API ingestion, and cooperative cancellation.
+
+5. **Document metadata/content-preview collection with leakage controls.**
+   - The `documents` collector scans explicit PDF, DOCX, PPTX, TXT, and Markdown roots.
+   - Document collection is separate from filesystem metadata scanning and defaults to metadata-only mode.
+   - Non-zero preview requests are capped at 8 KiB per document and recorded with requested, effective, returned, truncation, and redaction counts.
+   - Redaction is resolved from a named policy before preview storage: `default`, `strict`, or `custom` with selected built-in rules.
+   - The default policy redacts high-risk fragments such as private keys, bearer/JWT tokens, secret assignments, and email addresses.
+   - The strict policy additionally redacts URL credentials, sensitive URL query values, and long opaque tokens.
+   - Custom policies can select built-in rules but cannot provide arbitrary regexes.
+   - Events record the resolved `content_preview_redaction_policy`, redaction kinds, parser provenance, preview parser alias, parser version, extraction strategy, external dependency flag, and read limits in metadata/evidence.
+   - TXT/Markdown previews use bounded byte reads; DOCX/PPTX previews use bounded OpenXML ZIP part inspection; PDF previews use bounded best-effort parsing without external parsers.
+   - Warnings carry paths and parser failures but never document body text.
+   - Acceptance evidence: tests cover metadata-only defaults, bounded previews, default/strict/custom redaction policy behavior, policy validation, parser provenance across metadata-only/plain/OpenXML/PDF paths, warning/body separation, DOCX/PPTX/PDF preview extraction, max-document controls, API ingestion, CLI output, and cooperative cancellation.
+
+6. **Photo metadata collection with opt-in geolocation.**
+   - The `photo_exif` collector scans explicit JPEG, PNG, TIFF, and HEIC/HEIF roots and emits `PhotoCaptured` events.
+   - JPEG metadata segments are read without reading image scan/pixel data; PNG stops before `IDAT`; HEIC/HEIF stops before `mdat`; TIFF reads whitelisted IFD metadata without strip/tile bodies.
+   - Parser provenance and read limits are recorded for every photo event.
+   - Camera make/model, lens, orientation, dimensions, timezone-qualified capture time, and GPS presence are normalized when present.
+   - Precise GPS coordinates and `Location` entities are omitted by default and stored only when geolocation is explicitly opted in.
+   - Acceptance evidence: tests cover GPS redaction by default, opt-in coordinate inclusion, PNG EXIF parsing, standalone TIFF parsing, synthetic HEIC/HEIF dimensions before `mdat`, invalid JPEG/PNG/TIFF/HEIC warnings without image-byte leakage, supported extension reporting, max-photo controls, API ingestion, CLI output, and cooperative cancellation.
+
+7. **Event browsing filters and pagination controls.**
+   - The repository exposes a durable `EventQuery` contract for bounded ordering, pagination, event type, collector, source URI substring, confidence, and occurred-at range filters.
+   - `/events/search` returns filtered event pages with `items`, `limit`, `offset`, `total`, and `has_more` metadata while preserving `/events` as a compatibility list endpoint.
+   - The desktop event browser now has user-facing filter controls, timezone-aware date inputs, clear/apply actions, total counts, and previous/next pagination.
+   - Acceptance evidence: repository and API tests cover filter behavior, count metadata, pagination, and timezone validation; frontend lint/typecheck/build gates cover the typed UI contract.
+
+8. **Browser history UI flow with explicit profile approval.**
+   - `/collect/browser-history/profiles` previews standard Chrome, Edge, Brave, and Firefox profile candidates by profile path, history database path, schema family, size, and modified time without reading history rows.
+   - The desktop shell now has a dedicated browser history panel for standard profile discovery, native/manual profile root selection, max-events-per-profile limits, and explicit approval before collection.
+   - Collection still calls the existing copy-before-read browser history collector and refreshes the durable event browser after successful ingestion.
+   - Acceptance evidence: API tests cover safe profile preview without collecting events; frontend lint/typecheck/build gates cover the approval UI and client contract.
+
+9. **Deterministic chapter detection over persisted events.**
+   - `ChapterDetector` segments repository events into `LifeChapterDetected` events using event-density drops, explicit time gaps, project transitions, and topic transitions.
+   - Inferred chapters preserve source event IDs, start/end timestamps, source event counts/types, dominant collectors, primary projects/topics, boundary reasons, detector configuration, and confidence.
+   - `/infer/chapters` can preview or persist chapter events; the CLI exposes `detect-chapters --no-persist` for local database inspection.
+   - The detector ignores prior chapter/project-dormancy/narrative events so repeated runs do not recursively inflate evidence.
+   - Acceptance evidence: unit tests cover density/project segmentation, evidence preservation, recursion avoidance, CLI preview, and API preview/persistence; full verification covers lint, mypy, backend tests, and frontend build gates.
+
+10. **Project cemetery inference with evidence and confidence.**
+   - `ProjectDormancyDetector` groups persisted project entities, explicit project-linked browser evidence, and path-backed repository/file/document evidence into `ProjectDormancyDetected` events using user-overridable recency thresholds.
+   - Inferred project states preserve source event IDs, first/latest activity timestamps, dormant/possibly-abandoned threshold dates, source event counts/types, dominant collectors, evidence-kind counts, match reasons, detector configuration, cautious `dormant`/`possibly_abandoned` states, and confidence.
+   - `/infer/projects/dormancy` can preview or persist project-state events; the CLI exposes `detect-project-dormancy --no-persist` for local database inspection.
+   - The detector ignores prior inferred chapter/project-dormancy/narrative events so repeated runs do not recursively inflate evidence or make abandoned-project claims from its own outputs.
+   - Acceptance evidence: unit tests cover recent-activity exclusion, path-backed file/document evidence, evidence preservation, recursion avoidance, CLI preview, and API preview/persistence; full verification covers lint, mypy, backend tests, and frontend build gates.
+
+11. **Personal analytics dashboard and yearly interest timelines.**
+   - `TimelineAnalyticsService` aggregates persisted events into yearly trend buckets without reading new local artifacts or storing another inferred event.
+   - `/analytics/timeline` returns totals, year buckets, top project signals, top interest signals, collector counts, event-type counts, first/last timestamps, average confidence, source event IDs, warnings, and analytics version metadata.
+   - The service excludes inferred chapter/project-dormancy/narrative events by default while allowing an explicit include-inferred request for audits.
+   - The desktop shell now renders a personal analytics timeline dashboard and refreshes it after filesystem or browser-history collection.
+   - Acceptance evidence: backend tests cover aggregation, inferred-event exclusion/inclusion, source-ID preservation, and API response shape; frontend lint/typecheck/build gates cover the typed dashboard contract.
+
+12. **Local semantic search with preview safety gates.**
+   - `SemanticSearchService` owns the provider/result DTO contract, and `SemanticVectorIndex` backs API/CLI searches with persisted derived vector rows.
+   - The built-in provider is a deterministic no-dependency local hashing embedder, so the search path does not upload text or add a package/runtime dependency.
+   - `/search/semantic` and `chroniclex semantic-search` expose query, limit, score threshold, source-window, inferred-event, document-preview controls, and vector-index diagnostics.
+   - `/search/semantic/index/health`, `/search/semantic/index/rebuild`, `chroniclex semantic-index-health`, and `chroniclex semantic-index-rebuild` expose maintenance operations for derived vector rows.
+   - Inferred chapter/project-dormancy/narrative events are excluded by default to avoid searching recursively over derived conclusions.
+   - Document previews are embedded only when redaction happened before storage, policy metadata is `default` or `strict`, arbitrary custom regexes were disabled, parser provenance is complete, and preview byte bounds are valid.
+   - Results preserve hit event IDs, `source_event_ids`, collector/source confidence, event confidence, indexed fields, provider metadata, score, and preview-gate decision details.
+   - The desktop shell now has a semantic search panel for query input, threshold controls, local-provider diagnostics, result cards, source-ID counts, indexed fields, and preview-gate status/reason.
+   - Acceptance evidence: backend tests cover safe/unsafe preview gates, inferred-event defaults, persisted vector rows without raw preview text, provider/config index identity, event-replacement invalidation, API health/rebuild shape, and CLI JSON output; frontend lint/typecheck/build gates cover the typed search UI contract.
+
+13. **Documentary/report generation with source citations.**
+   - `ReportGenerator` deterministically renders Markdown from persisted `LifeEvent` payloads without reading new local artifacts or calling a remote model.
+   - Generated prose uses explicit citation keys such as `[E1]`, and the response includes a citation appendix with event IDs, source URIs, source/event confidence, referenced fields, and source event IDs.
+   - `/generate/report` and `chroniclex generate-report` expose title, source-window, citation, timeline, inferred-event, preview-snippet, and persistence controls.
+   - Inferred chapter/project-dormancy/narrative events are excluded by default to avoid recursive evidence inflation.
+   - Document preview bodies are omitted by default. Bounded snippets are quoted only when explicitly enabled and the redaction/provenance/byte gate passes.
+   - Privacy and boundedness decisions are recorded as omission records, and optional persistence stores an inspectable `NarrativeGenerated` event.
+   - The desktop shell now has a report generation panel with local-only controls, Markdown preview, citation cards, omission cards, and persisted-event refresh.
+   - Acceptance evidence: backend tests cover citation preservation, unsafe preview omission, safe gated snippet inclusion, API preview/non-persistence, and CLI persistence; frontend lint/typecheck/build gates cover the typed report UI contract.
+
+14. **Normalized graph/entity indexes.**
+   - Canonical `events.payload` JSON remains the source of truth; `entities`, `event_entities`, `event_relationships`, and `event_graph_indexes` are rebuildable indexes.
+   - Repository writes replace graph index rows transactionally with canonical event merges, include relationship source/target entities, and delete orphaned entity rows after event replacement.
+   - Startup backfill compares indexed event counts plus expected direct event-entity and relationship row totals before rehydrating the in-memory graph.
+   - `/graph/index/health`, `/graph/entities`, `/graph/entities/{entity_key}/events`, and `/graph/entities/{entity_key}/relationships` expose indexed graph browsing without scanning event JSON in API clients.
+   - The desktop shell now includes a graph index panel with index health, entity-kind filtering, entity pagination, and supporting event/relationship evidence for the selected entity.
+   - Acceptance evidence: repository tests cover normalized write/read, relationship-only entity indexing, stale-row replacement, orphan cleanup, and backfill; API tests cover graph health, entity pages, entity event/relationship pages, encoded keys, 404/422 behavior; frontend lint/typecheck/build gates cover the typed graph UI contract.
+
+15. **Persisted semantic vector indexes.**
+   - Canonical `events.payload` JSON remains the source of truth; `semantic_vector_indexes` is a rebuildable derived index keyed by event ID plus provider/config fingerprint.
+   - Rows store provider/search metadata, canonical payload hashes, indexed text hashes, indexed field names, preview-gate diagnostics, and vectors, but never raw indexed text or document preview bodies.
+   - API and CLI semantic searches automatically rebuild missing/stale rows for the requested event window, while explicit health/rebuild surfaces make index state inspectable.
+   - Repository event replacement invalidates semantic vector rows for the replaced event so stale embeddings cannot survive canonical payload changes.
+   - Acceptance evidence: semantic-search tests cover safe preview embedding without raw text persistence, unsafe preview rejection without preview leakage, provider/config identity separation, replacement invalidation, API health/rebuild, CLI health/rebuild, and existing API/CLI search compatibility.
+
+16. **Event schema versioning and payload migration adapters.**
+   - Current `LifeEvent.to_dict()` writes explicit `schema_version: 1` payloads while keeping the immutable dataclass focused on the domain model.
+   - Legacy unversioned payloads are treated as v0 and migrated through `normalize_life_event_payload()` before domain construction, repository reads, graph-index rebuilds, API responses, semantic indexing, analytics, or reports consume them.
+   - Migration adapters deep-copy payloads, fill current optional containers and evidence defaults, and reject unsupported future or non-integer versions instead of silently misreading evidence.
+   - Acceptance evidence: event-schema tests cover v1 round trips, v0 migration without input mutation, future-version rejection, and invalid-version rejection; repository/API tests cover legacy row reads, current-version persistence, and graph-index backfill from migrated payloads.
+
+17. **Trusted collector package discovery and run controls.**
+   - Built-in and installed collector plugin cataloging now flows through one registry builder.
+   - Python entry points in `chroniclex.collectors` are enumerated from package metadata without importing untrusted code.
+   - Plugins load only when explicitly trusted by entry-point name or `package:name`, and disabled plugins do not register even when trusted.
+   - `/collectors` and `chroniclex collectors` expose origin, trust/enabled state, load status/errors, package/entry-point metadata, capabilities, and safety notes for permission preview.
+   - `POST /collectors/{collector_name}/collect` and `chroniclex scan-collector` run built-in or trusted plugin collectors through the same explicit-root `CollectionContext`.
+   - Acceptance evidence: collector-discovery tests prove untrusted plugins are listed without import, trusted plugins load and run, disabled plugins do not register, API catalog/run persists plugin events, and CLI catalog/run emits plugin events.
+
+18. **Signed collector provenance and subprocess execution boundary.**
+   - Trusted plugin execution now requires a signed `.chroniclex-plugin.json` sidecar plus `CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY`; trust-list membership alone is not sufficient to register a plugin.
+   - The main process verifies entry-point group/name/value, package metadata when available, collector manifest preview fields, entry-module SHA-256, and the signed package-file SHA-256 manifest without importing plugin modules or parent packages.
+   - The registry stores an `IsolatedCollectorProxy`; actual plugin code imports only in a child Python process that repeats provenance/source-hash verification and checks the runtime `CollectorManifest` against the signed manifest.
+   - `/collectors`, `chroniclex collectors`, and the desktop collector panel expose `execution_model`, `sandboxed: false`, host-access diagnostics, runtime-policy diagnostics, provenance scope, signed package-file count, and aggregate package-manifest SHA-256 so subprocess isolation is not mistaken for an OS sandbox or entry-module-only check.
+   - During plugin `collect()`, the child process applies Python runtime guards that constrain common file APIs to explicit roots plus signed package files, deny socket creation, and deny common subprocess launch APIs.
+   - Acceptance evidence: collector-discovery tests cover unsigned/trusted failure, trusted signed API/CLI execution, disabled plugins, dotted-module parent-package non-import in the main process, child-side entry-module/provenance/helper-file/package-init tamper rejection before import, runtime manifest mismatch rejection, explicit-root file access, out-of-root file rejection, network rejection, and subprocess rejection.
+
+## Architectural weaknesses to resolve
+
+1. **OS-level collector sandboxing is not implemented.**
+   - Signed provenance, subprocess execution, and Python runtime guards are implemented, but trusted plugins still run with the same OS user privileges as Chronicle X.
+   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init tampering, while the runtime policy guards common Python file/network/subprocess APIs during `collect()`. This is still local sidecar integrity plus Python monkeypatching rather than publisher/distribution trust or OS/container capability confinement.
+   - Add signed distribution/publisher provenance plus process/container or platform-native permission enforcement before encouraging arbitrary third-party collectors.
+   - Acceptance evidence: sandboxed collectors have bounded filesystem/API capabilities, package-manifest verification remains enforced, signed distribution provenance is auditable, and failures are reported without compromising the host process.
+
+## UX weaknesses to resolve
+
+1. **Long scans still rely on polling.**
+   - Current job progress is intentionally coarse and polled by the desktop client.
+   - Evaluate SSE/WebSocket updates only after measuring polling overhead on large local scans.
+   - Acceptance evidence: benchmarked large scans remain responsive, or a streaming transport is added with reconnect behavior and tests.
+
+## Performance bottlenecks to investigate
+
+1. **Filesystem traversal is single-threaded.**
+   - Benchmark against synthetic 10k/100k file trees before optimizing.
+   - If needed, add bounded producer/consumer traversal while preserving deterministic output.
+
+2. **Graph rehydration can become a startup bottleneck.**
+   - Normalized graph indexes avoid JSON scans for browsing, but the in-memory `EventGraph` is still fully rehydrated on API startup.
+   - Acceptance evidence: startup time and incremental scan time are measured in benchmark output before adding lazy graph loading or partial graph hydration.
+
+3. **Large JSON payload queries will eventually degrade.**
+   - Event type, time range, entity key, relationship type, and semantic vectors are indexed, but analytics still build derived views from event payload windows and semantic search still reconstructs transient index documents to verify staleness/safety.
+   - Acceptance evidence: large-window analytics/search benchmarks identify which payload fields need additional projected columns, materialized summaries, or vector-index manifest optimizations.
+
+## Security and privacy risks to resolve
+
+1. **Local API binding and CORS policy.**
+   - Bind packaged API to loopback only and restrict allowed origins.
+   - Acceptance evidence: tests prove non-loopback origins are rejected where applicable.
+
+2. **Browser history expansion must preserve live-profile safety.**
+   - Copy-before-read and per-browser profile detection are implemented for URL history metadata.
+   - Future expansion must not read cookies, sessions, passwords, cache bodies, or active SQLite handles.
+   - Acceptance evidence: tests for each added browser/profile schema prove copy-before-read remains mandatory and lock/copy failures produce warnings.
+
+3. **Future embedding providers must preserve preview leakage controls.**
+   - Bounded previews, configurable built-in redaction policies, parser provenance, warning/body separation, semantic-search preview gates, and persisted vector rows that omit raw indexed text are implemented for initial formats.
+   - Any future ONNX, llama.cpp, or remote-sync-adjacent embedding path must keep the same gate contract and prove preview bodies cannot leak into logs, vector-index rows, or analytics summaries.
+   - Acceptance evidence: tests prove every provider path checks redaction policy/provenance before embedding and persisted rows/logs remain preview-free.
+
+4. **Future photo metadata expansion must preserve geolocation and image-body boundaries.**
+   - JPEG/PNG/TIFF/HEIC/HEIF support now records GPS presence but withholds precise coordinates unless opted in.
+   - Future maker-note, thumbnail, RAW, or sidecar support must not expose location-like metadata or image bytes without explicit capability review and parser-provenance updates.
+   - Acceptance evidence: tests prove each photo parser stores precise location only when geolocation is enabled and stops before its declared image-body boundary.
+
+5. **Future narrative expansion must preserve the report citation boundary.**
+   - Initial deterministic report generation cites source events, records omissions, and gates preview snippets.
+   - Any future LLM, richer documentary, export, or remote-sync-adjacent narrative path must preserve source IDs, confidence, omission records, generator configuration, and preview gates rather than summarizing from raw artifacts.
+   - Acceptance evidence: tests prove every narrative/export path cites source events, respects document preview redaction provenance, and exposes confidence plus omission controls.
+
+6. **Packaged Electron security checklist remains incomplete.**
+   - Permission request handlers and a narrow preload bridge are in place.
+   - Add CSP headers, packaged-build checks, and automated assertions for navigation/preload invariants.
+   - Acceptance evidence: automated checks assert `nodeIntegration: false`, `contextIsolation: true`, denied renderer permissions, restricted navigation, and no broad preload bridge.
+
+## Missing feature sequence
+
+1. OS-level collector capability sandboxing and signed distribution/publisher provenance before broad third-party collector distribution.
+2. Rich export formats for citation-backed reports after the deterministic Markdown contract stays stable.
+
+## Next highest-value task
+
+Design the OS-level collector capability sandbox and signed distribution/publisher trust model that builds on the current package-file provenance plus subprocess boundary.

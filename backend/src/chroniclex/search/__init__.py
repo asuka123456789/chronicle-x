@@ -1,0 +1,53 @@
+"""Semantic search services for Chronicle X."""
+
+from chroniclex.search.semantic import (
+    HASHING_EMBEDDING_PROVIDER_NAME,
+    HASHING_EMBEDDING_PROVIDER_VERSION,
+    SEMANTIC_SEARCH_NAME,
+    SEMANTIC_SEARCH_VERSION,
+    DocumentPreviewGateConfig,
+    DocumentPreviewGateDecision,
+    EmbeddingProvider,
+    HashingEmbeddingProvider,
+    SemanticIndexDocument,
+    SemanticSearchConfig,
+    SemanticSearchHit,
+    SemanticSearchResult,
+    SemanticSearchService,
+    cosine_similarity,
+    evaluate_document_preview_gate,
+    normalize_semantic_query,
+    semantic_index_document_for_event,
+)
+from chroniclex.search.vector_index import (
+    SemanticVectorIndex,
+    SemanticVectorIndexHealth,
+    SemanticVectorIndexIdentity,
+    semantic_vector_index_config_fingerprint,
+    semantic_vector_index_identity,
+)
+
+__all__ = [
+    "HASHING_EMBEDDING_PROVIDER_NAME",
+    "HASHING_EMBEDDING_PROVIDER_VERSION",
+    "SEMANTIC_SEARCH_NAME",
+    "SEMANTIC_SEARCH_VERSION",
+    "DocumentPreviewGateConfig",
+    "DocumentPreviewGateDecision",
+    "EmbeddingProvider",
+    "HashingEmbeddingProvider",
+    "SemanticIndexDocument",
+    "SemanticSearchConfig",
+    "SemanticSearchHit",
+    "SemanticSearchResult",
+    "SemanticSearchService",
+    "SemanticVectorIndex",
+    "SemanticVectorIndexHealth",
+    "SemanticVectorIndexIdentity",
+    "cosine_similarity",
+    "evaluate_document_preview_gate",
+    "normalize_semantic_query",
+    "semantic_index_document_for_event",
+    "semantic_vector_index_config_fingerprint",
+    "semantic_vector_index_identity",
+]
