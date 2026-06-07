@@ -2,8 +2,9 @@
 
 The trust list answers "which installed entry-point names may be considered?". Provenance answers
 "is the code behind this entry point the exact code the user approved?". The verifier reads
-entry-point metadata, entry-module bytes, a package-file hash manifest, and a sidecar JSON
-manifest without importing the collector module or package.
+entry-point metadata, entry-module bytes, a package-file hash manifest, optional local
+publisher/distribution statements, and a sidecar JSON manifest without importing the collector
+module or package.
 """
 
 from __future__ import annotations
@@ -19,9 +20,31 @@ from typing import Any, Protocol
 
 from chroniclex.collectors.base import CollectorCapability, CollectorManifest
 
-COLLECTOR_PLUGIN_PROVENANCE_SCHEMA_VERSION = 2
+COLLECTOR_PLUGIN_PROVENANCE_SCHEMA_VERSION = 3
+COLLECTOR_PLUGIN_PROVENANCE_SUPPORTED_SCHEMA_VERSIONS = (2, 3)
 COLLECTOR_PLUGIN_SIGNATURE_ALGORITHM = "hmac-sha256"
 COLLECTOR_PLUGIN_PROVENANCE_SUFFIX = ".chroniclex-plugin.json"
+COLLECTOR_PLUGIN_PROVENANCE_SCOPE_PACKAGE = "package_file_sha256"
+COLLECTOR_PLUGIN_PROVENANCE_SCOPE_DISTRIBUTION = (
+    "package_file_sha256+local_publisher_distribution_statement"
+)
+COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE = "local_sidecar_signed_statement"
+COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE = "chroniclex_plugin_sidecar_hmac"
+COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION = "none"
+COLLECTOR_PLUGIN_PUBLISHER_PROVENANCE_FIELDS = frozenset(
+    {
+        "publisher_id",
+        "publisher_name",
+        "distribution_name",
+        "distribution_version",
+        "distribution_channel",
+        "distribution_origin",
+        "publisher_trust_scope",
+        "publisher_verification_source",
+        "provenance_scope",
+        "external_verification",
+    }
+)
 
 
 class CollectorPluginProvenanceError(ValueError):
@@ -45,6 +68,43 @@ class EntryPointReference(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class CollectorPublisherProvenance:
+    """Signed local publisher and distribution claim for a collector package.
+
+    Chronicle X currently verifies that these fields were covered by the local sidecar HMAC.
+    This is intentionally a local statement, not an external CA, transparency-log, or registry
+    attestation.
+    """
+
+    publisher_id: str
+    publisher_name: str
+    distribution_name: str
+    distribution_version: str
+    distribution_channel: str
+    distribution_origin: str
+    trust_scope: str = COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE
+    verification_source: str = COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE
+    external_verification: str = COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION
+
+    def to_catalog_dict(self) -> dict[str, Any]:
+        return {
+            "publisher_provenance_verified": True,
+            "publisher_statement_hmac_verified": True,
+            "publisher_identity_verified": False,
+            "external_registry_verified": False,
+            "publisher_id": self.publisher_id,
+            "publisher_name": self.publisher_name,
+            "distribution_name": self.distribution_name,
+            "distribution_version": self.distribution_version,
+            "distribution_channel": self.distribution_channel,
+            "distribution_origin": self.distribution_origin,
+            "distribution_trust_scope": self.trust_scope,
+            "distribution_verification_source": self.verification_source,
+            "external_verification": self.external_verification,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class CollectorPluginProvenance:
     """Verified signed metadata for an isolated collector plugin."""
 
@@ -64,6 +124,7 @@ class CollectorPluginProvenance:
     safety_notes: tuple[str, ...]
     package_name: str | None
     package_version: str | None
+    publisher_provenance: CollectorPublisherProvenance | None
     manifest_path: Path
     signature: str
 
@@ -84,6 +145,14 @@ class CollectorPluginProvenance:
         )
         return hashlib.sha256(encoded).hexdigest()
 
+    @property
+    def provenance_scope(self) -> str:
+        """Catalog-visible scope covered by the verified sidecar."""
+
+        if self.publisher_provenance is None:
+            return COLLECTOR_PLUGIN_PROVENANCE_SCOPE_PACKAGE
+        return COLLECTOR_PLUGIN_PROVENANCE_SCOPE_DISTRIBUTION
+
     def collector_manifest(self) -> CollectorManifest:
         return CollectorManifest(
             name=self.collector_name,
@@ -95,6 +164,7 @@ class CollectorPluginProvenance:
         )
 
     def to_catalog_dict(self) -> dict[str, Any]:
+        publisher_catalog = _publisher_catalog_dict(self.publisher_provenance)
         return {
             "provenance_schema_version": self.schema_version,
             "provenance_path": str(self.manifest_path),
@@ -105,7 +175,31 @@ class CollectorPluginProvenance:
             "package_file_count": len(self.package_file_sha256),
             "package_manifest_sha256": self.package_manifest_sha256,
             "signature_algorithm": COLLECTOR_PLUGIN_SIGNATURE_ALGORITHM,
+            "provenance_scope": self.provenance_scope,
+            **publisher_catalog,
         }
+
+
+def _publisher_catalog_dict(
+    publisher_provenance: CollectorPublisherProvenance | None,
+) -> dict[str, Any]:
+    if publisher_provenance is not None:
+        return publisher_provenance.to_catalog_dict()
+    return {
+        "publisher_provenance_verified": False,
+        "publisher_statement_hmac_verified": False,
+        "publisher_identity_verified": False,
+        "external_registry_verified": False,
+        "publisher_id": None,
+        "publisher_name": None,
+        "distribution_name": None,
+        "distribution_version": None,
+        "distribution_channel": None,
+        "distribution_origin": None,
+        "distribution_trust_scope": None,
+        "distribution_verification_source": None,
+        "external_verification": None,
+    }
 
 
 def load_collector_plugin_provenance(
@@ -136,7 +230,7 @@ def load_collector_plugin_provenance(
     _verify_signature(payload, signing_key)
 
     schema_version = _int_field(payload, "schema_version")
-    if schema_version != COLLECTOR_PLUGIN_PROVENANCE_SCHEMA_VERSION:
+    if schema_version not in COLLECTOR_PLUGIN_PROVENANCE_SUPPORTED_SCHEMA_VERSIONS:
         raise CollectorPluginProvenanceError(
             f"unsupported collector plugin provenance schema_version {schema_version}"
         )
@@ -171,6 +265,13 @@ def load_collector_plugin_provenance(
             "collector_name must match the entry point name"
         )
 
+    publisher_provenance = _publisher_provenance_from_payload(
+        payload,
+        schema_version=schema_version,
+        package_name=package_name,
+        package_version=package_version,
+    )
+
     return CollectorPluginProvenance(
         schema_version=schema_version,
         entry_point_group=entry_point.group,
@@ -194,6 +295,7 @@ def load_collector_plugin_provenance(
         safety_notes=_string_tuple(payload.get("safety_notes", ()), "safety_notes"),
         package_name=_optional_str(payload.get("package_name")),
         package_version=_optional_str(payload.get("package_version")),
+        publisher_provenance=publisher_provenance,
         manifest_path=expected_manifest_path,
         signature=signature,
     )
@@ -332,11 +434,46 @@ def signed_collector_plugin_manifest_payload(
     safety_notes: Iterable[str] = (),
     package_name: str | None = None,
     package_version: str | None = None,
+    publisher_id: str | None = None,
+    publisher_name: str | None = None,
+    distribution_name: str | None = None,
+    distribution_version: str | None = None,
+    distribution_channel: str | None = None,
+    distribution_origin: str | None = None,
     signing_key: str,
+    schema_version: int = 2,
 ) -> dict[str, Any]:
+    """Build a signed local sidecar payload for a collector plugin.
+
+    The helper defaults to schema v2 so package-integrity-only callers do not accidentally
+    assert publisher identity. Use schema v3 with explicit publisher fields for local
+    publisher/distribution statements.
+    """
+
+    if schema_version not in COLLECTOR_PLUGIN_PROVENANCE_SUPPORTED_SCHEMA_VERSIONS:
+        raise CollectorPluginProvenanceError(
+            f"unsupported collector plugin provenance schema_version {schema_version}"
+        )
+
+    publisher_fields_supplied = any(
+        value is not None
+        for value in (
+            publisher_id,
+            publisher_name,
+            distribution_name,
+            distribution_version,
+            distribution_channel,
+            distribution_origin,
+        )
+    )
+    if schema_version < 3 and publisher_fields_supplied:
+        raise CollectorPluginProvenanceError(
+            "publisher/distribution provenance fields require schema_version >= 3"
+        )
+
     module_name = module_name_from_entry_point_value(entry_point_value)
     payload: dict[str, Any] = {
-        "schema_version": COLLECTOR_PLUGIN_PROVENANCE_SCHEMA_VERSION,
+        "schema_version": schema_version,
         "entry_point_group": entry_point_group,
         "entry_point_name": entry_point_name,
         "entry_point_value": entry_point_value,
@@ -355,6 +492,30 @@ def signed_collector_plugin_manifest_payload(
         "package_name": package_name,
         "package_version": package_version,
     }
+    if schema_version >= 3:
+        if not publisher_id or not publisher_name:
+            raise CollectorPluginProvenanceError(
+                "publisher provenance requires explicit publisher_id and publisher_name"
+            )
+        payload.update(
+            {
+                "publisher_id": publisher_id,
+                "publisher_name": publisher_name,
+                "distribution_name": distribution_name or package_name or entry_point_name,
+                "distribution_version": (
+                    distribution_version or package_version or collector_version
+                ),
+                "distribution_channel": distribution_channel or "python_entry_point",
+                "distribution_origin": distribution_origin
+                or "installed_python_distribution",
+                "publisher_trust_scope": COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE,
+                "publisher_verification_source": (
+                    COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE
+                ),
+                "provenance_scope": COLLECTOR_PLUGIN_PROVENANCE_SCOPE_DISTRIBUTION,
+                "external_verification": COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION,
+            }
+        )
     payload["signature"] = sign_collector_plugin_manifest_payload(
         payload,
         signing_key=signing_key,
@@ -408,6 +569,65 @@ def _string_tuple(value: object, field: str) -> tuple[str, ...]:
     if field != "safety_notes" and not result:
         raise CollectorPluginProvenanceError(f"provenance field {field} cannot be empty")
     return result
+
+
+def _publisher_provenance_from_payload(
+    payload: Mapping[str, Any],
+    *,
+    schema_version: int,
+    package_name: str | None,
+    package_version: str | None,
+) -> CollectorPublisherProvenance | None:
+    if schema_version < 3:
+        if any(field in payload for field in COLLECTOR_PLUGIN_PUBLISHER_PROVENANCE_FIELDS):
+            raise CollectorPluginProvenanceError(
+                "publisher/distribution provenance fields require schema_version >= 3"
+            )
+        return None
+
+    _require_equal(
+        payload,
+        "publisher_trust_scope",
+        COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE,
+    )
+    _require_equal(
+        payload,
+        "publisher_verification_source",
+        COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE,
+    )
+    _require_equal(
+        payload,
+        "provenance_scope",
+        COLLECTOR_PLUGIN_PROVENANCE_SCOPE_DISTRIBUTION,
+    )
+    _require_equal(
+        payload,
+        "external_verification",
+        COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION,
+    )
+    publisher_provenance = CollectorPublisherProvenance(
+        publisher_id=_required_str(payload, "publisher_id"),
+        publisher_name=_required_str(payload, "publisher_name"),
+        distribution_name=_required_str(payload, "distribution_name"),
+        distribution_version=_required_str(payload, "distribution_version"),
+        distribution_channel=_required_str(payload, "distribution_channel"),
+        distribution_origin=_required_str(payload, "distribution_origin"),
+    )
+    if (
+        package_name is not None
+        and publisher_provenance.distribution_name != package_name
+    ):
+        raise CollectorPluginProvenanceError(
+            "provenance distribution_name does not match entry point package"
+        )
+    if (
+        package_version is not None
+        and publisher_provenance.distribution_version != package_version
+    ):
+        raise CollectorPluginProvenanceError(
+            "provenance distribution_version does not match entry point package"
+        )
+    return publisher_provenance
 
 
 def _require_equal(payload: Mapping[str, Any], field: str, expected: str) -> None:

@@ -15,7 +15,10 @@ from chroniclex.collectors.discovery import (
 )
 from chroniclex.collectors.isolated import IsolatedCollectorError
 from chroniclex.collectors.provenance import (
+    CollectorPluginProvenanceError,
+    load_collector_plugin_provenance,
     provenance_path_for_module,
+    sign_collector_plugin_manifest_payload,
     signed_collector_plugin_manifest_payload,
 )
 from chroniclex.settings import Settings
@@ -27,6 +30,36 @@ PROVENANCE_KEY = "test-provenance-key"
 class FakeEntryPoints(tuple[importlib_metadata.EntryPoint, ...]):
     def select(self, *, group: str) -> tuple[importlib_metadata.EntryPoint, ...]:
         return tuple(entry_point for entry_point in self if entry_point.group == group)
+
+
+class FakeDistribution:
+    def __init__(self, *, name: str, version: str) -> None:
+        self.metadata = {"Name": name}
+        self.version = version
+
+
+def _plugin_entry_point(
+    module_path: Path,
+    *,
+    name: str = "journal_plugin",
+    value: str | None = None,
+    group: str = "chroniclex.collectors",
+    distribution_name: str | None = None,
+    distribution_version: str | None = None,
+) -> importlib_metadata.EntryPoint:
+    entry_point = importlib_metadata.EntryPoint(
+        name=name,
+        value=value or f"{module_path.stem}:make_collector",
+        group=group,
+    )
+    if distribution_name is not None or distribution_version is not None:
+        entry_point._for(  # type: ignore[attr-defined]
+            FakeDistribution(
+                name=distribution_name or "trusted-journal-plugin",
+                version=distribution_version or "1.0.0",
+            )
+        )
+    return entry_point
 
 
 def test_collector_discovery_lists_untrusted_plugins_without_importing(
@@ -90,6 +123,10 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
     assert trusted_entry.enabled is True
     assert trusted_entry.capabilities == ("metadata",)
     assert trusted_entry.provenance_verified is True
+    assert trusted_entry.provenance_schema_version == 2
+    assert trusted_entry.publisher_provenance_verified is False
+    assert trusted_entry.publisher_id is None
+    assert trusted_entry.distribution_name is None
     assert trusted_entry.execution_model == "isolated_subprocess"
     assert trusted_entry.sandboxed is False
     assert trusted_entry.isolation_boundary == "separate_python_process_with_runtime_policy_guards"
@@ -106,6 +143,218 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
     assert disabled_entry.enabled is False
     with pytest.raises(KeyError):
         disabled_build.registry.get("journal_plugin")
+
+
+def test_collector_discovery_exposes_signed_publisher_distribution_provenance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="publisher_journal_plugin",
+        package_name="trusted-journal-plugin",
+        package_version="2.4.0",
+        schema_version=3,
+        publisher_id="com.example.publisher",
+        publisher_name="Example Publisher",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = _plugin_entry_point(
+        module_path,
+        distribution_name="trusted-journal-plugin",
+        distribution_version="2.4.0",
+    )
+
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+
+    trusted_entry = _catalog_entry(registry_build.catalog, "journal_plugin")
+    collector = registry_build.registry.get("journal_plugin")
+    result = collector.collect(_plugin_context(tmp_path))
+
+    assert trusted_entry.loaded is True
+    assert trusted_entry.provenance_verified is True
+    assert trusted_entry.provenance_schema_version == 3
+    assert trusted_entry.provenance_scope == (
+        "package_file_sha256+local_publisher_distribution_statement"
+    )
+    assert trusted_entry.publisher_provenance_verified is True
+    assert trusted_entry.publisher_id == "com.example.publisher"
+    assert trusted_entry.publisher_name == "Example Publisher"
+    assert trusted_entry.distribution_name == "trusted-journal-plugin"
+    assert trusted_entry.distribution_version == "2.4.0"
+    assert trusted_entry.distribution_channel == "python_entry_point"
+    assert trusted_entry.distribution_origin == "installed_python_distribution"
+    assert trusted_entry.distribution_trust_scope == "local_sidecar_signed_statement"
+    assert trusted_entry.publisher_statement_hmac_verified is True
+    assert trusted_entry.publisher_identity_verified is False
+    assert trusted_entry.external_registry_verified is False
+    assert trusted_entry.external_verification == "none"
+    assert (
+        trusted_entry.distribution_verification_source
+        == "chroniclex_plugin_sidecar_hmac"
+    )
+    assert trusted_entry.package_name == "trusted-journal-plugin"
+    assert trusted_entry.package_version == "2.4.0"
+    assert trusted_entry.package_file_count == 1
+    _assert_sha256_hex(trusted_entry.package_manifest_sha256)
+    assert result.event_count == 1
+    assert "publisher_journal_plugin" not in sys.modules
+
+
+def test_collector_discovery_rejects_signed_distribution_identity_mismatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="distribution_mismatch_plugin",
+        package_name="trusted-journal-plugin",
+        package_version="2.4.0",
+        schema_version=3,
+        publisher_id="com.example.publisher",
+        publisher_name="Example Publisher",
+        distribution_name="signed-other-package",
+        distribution_version="2.4.0",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = _plugin_entry_point(
+        module_path,
+        distribution_name="trusted-journal-plugin",
+        distribution_version="2.4.0",
+    )
+
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+
+    trusted_entry = _catalog_entry(registry_build.catalog, "journal_plugin")
+    assert trusted_entry.loaded is False
+    assert trusted_entry.trusted is True
+    assert trusted_entry.provenance_verified is False
+    assert trusted_entry.load_error is not None
+    assert trusted_entry.load_error.startswith("CollectorPluginProvenanceError: ")
+    assert (
+        "provenance distribution_name does not match entry point package"
+        in trusted_entry.load_error
+    )
+    with pytest.raises(KeyError):
+        registry_build.registry.get("journal_plugin")
+
+
+def test_collector_publisher_provenance_fields_are_signature_protected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="publisher_tampered_plugin",
+        package_name="trusted-journal-plugin",
+        package_version="2.4.0",
+        schema_version=3,
+        publisher_id="com.example.publisher",
+        publisher_name="Example Publisher",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = _plugin_entry_point(
+        module_path,
+        distribution_name="trusted-journal-plugin",
+        distribution_version="2.4.0",
+    )
+    provenance_path = provenance_path_for_module(module_path)
+    payload = json.loads(provenance_path.read_text(encoding="utf-8"))
+    payload["publisher_name"] = "Tampered Publisher"
+    provenance_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(
+        CollectorPluginProvenanceError,
+        match="collector plugin provenance signature mismatch",
+    ):
+        load_collector_plugin_provenance(
+            entry_point,
+            signing_key=PROVENANCE_KEY,
+            package_name="trusted-journal-plugin",
+            package_version="2.4.0",
+        )
+
+
+def test_signed_manifest_payload_requires_v3_for_publisher_fields(
+    tmp_path: Path,
+) -> None:
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="v2_publisher_helper_plugin",
+    )
+
+    with pytest.raises(
+        CollectorPluginProvenanceError,
+        match="publisher/distribution provenance fields require schema_version >= 3",
+    ):
+        signed_collector_plugin_manifest_payload(
+            entry_point_group="chroniclex.collectors",
+            entry_point_name="journal_plugin",
+            entry_point_value=f"{module_path.stem}:make_collector",
+            module_path=module_path,
+            collector_version="1.0.0",
+            description="Trusted local journal metadata collector.",
+            supported_platforms=("all",),
+            capabilities=("metadata",),
+            publisher_id="com.example.publisher",
+            publisher_name="Example Publisher",
+            signing_key=PROVENANCE_KEY,
+            schema_version=2,
+        )
+
+
+def test_v2_provenance_rejects_publisher_fields_even_when_resigned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="v2_publisher_confusion_plugin",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = _plugin_entry_point(module_path)
+    provenance_path = provenance_path_for_module(module_path)
+    payload = json.loads(provenance_path.read_text(encoding="utf-8"))
+    payload.update(
+        {
+            "publisher_id": "com.example.publisher",
+            "publisher_name": "Example Publisher",
+            "distribution_name": "journal_plugin",
+            "distribution_version": "1.0.0",
+            "distribution_channel": "python_entry_point",
+            "distribution_origin": "installed_python_distribution",
+            "publisher_trust_scope": "local_sidecar_signed_statement",
+            "publisher_verification_source": "chroniclex_plugin_sidecar_hmac",
+        }
+    )
+    payload["signature"] = sign_collector_plugin_manifest_payload(
+        payload,
+        signing_key=PROVENANCE_KEY,
+    )
+    provenance_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(
+        CollectorPluginProvenanceError,
+        match="publisher/distribution provenance fields require schema_version >= 3",
+    ):
+        load_collector_plugin_provenance(
+            entry_point,
+            signing_key=PROVENANCE_KEY,
+            package_name=None,
+            package_version=None,
+        )
 
 
 def test_api_catalog_previews_and_runs_trusted_plugin_collectors(
@@ -505,6 +754,51 @@ def test_isolated_collector_revalidates_provenance_manifest_before_import(
         collector.collect(_plugin_context(tmp_path))
 
 
+def test_isolated_collector_removes_provenance_key_before_plugin_import(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = (
+        'import inspect\nimport os\n'
+        'KEY_ENV = "CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY"\n'
+        'KEY_AT_IMPORT = os.environ.get(KEY_ENV)\n\n'
+        + _policy_probe_plugin_source(
+            '''
+            if KEY_AT_IMPORT is not None:
+                raise RuntimeError("provenance key leaked to plugin import")
+            if os.environ.get(KEY_ENV) is not None:
+                raise RuntimeError("provenance key leaked to plugin collect")
+            for frame_info in inspect.stack():
+                for value in frame_info.frame.f_locals.values():
+                    if value == "test-provenance-key":
+                        raise RuntimeError("provenance key leaked through stack locals")
+            '''
+        )
+    )
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="key_probe_plugin",
+        source=source,
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = importlib_metadata.EntryPoint(
+        name="journal_plugin",
+        value=f"{module_path.stem}:make_collector",
+        group="chroniclex.collectors",
+    )
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+
+    result = registry_build.registry.get("journal_plugin").collect(_plugin_context(tmp_path))
+
+    assert result.event_count == 1
+
+
 def test_isolated_collector_rejects_runtime_manifest_mismatch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -621,6 +915,11 @@ def _write_plugin_module(
     package_name: str | None = None,
     package_version: str | None = None,
     source: str | None = None,
+    schema_version: int = 2,
+    publisher_id: str | None = None,
+    publisher_name: str | None = None,
+    distribution_name: str | None = None,
+    distribution_version: str | None = None,
 ) -> Path:
     module_path = tmp_path / f"{module_name}.py"
     module_path.write_text(
@@ -632,6 +931,11 @@ def _write_plugin_module(
         signed_version=signed_version,
         package_name=package_name,
         package_version=package_version,
+        schema_version=schema_version,
+        publisher_id=publisher_id,
+        publisher_name=publisher_name,
+        distribution_name=distribution_name,
+        distribution_version=distribution_version,
     )
     return module_path
 
@@ -645,6 +949,13 @@ def _write_plugin_provenance(
     entry_point_value: str | None = None,
     package_name: str | None = None,
     package_version: str | None = None,
+    schema_version: int = 2,
+    publisher_id: str | None = None,
+    publisher_name: str | None = None,
+    distribution_name: str | None = None,
+    distribution_version: str | None = None,
+    distribution_channel: str | None = None,
+    distribution_origin: str | None = None,
 ) -> None:
     provenance_payload = signed_collector_plugin_manifest_payload(
         entry_point_group=entry_point_group,
@@ -658,7 +969,14 @@ def _write_plugin_provenance(
         safety_notes=("Reads only explicitly supplied roots.",),
         package_name=package_name,
         package_version=package_version,
+        publisher_id=publisher_id,
+        publisher_name=publisher_name,
+        distribution_name=distribution_name,
+        distribution_version=distribution_version,
+        distribution_channel=distribution_channel,
+        distribution_origin=distribution_origin,
         signing_key=PROVENANCE_KEY,
+        schema_version=schema_version,
     )
     provenance_path_for_module(module_path).write_text(
         json.dumps(provenance_payload),

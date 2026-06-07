@@ -95,6 +95,7 @@ class CollectorCatalogEntry:
     entry_point_value: str | None = None
     load_error: str | None = None
     provenance_verified: bool = False
+    provenance_schema_version: int | None = None
     provenance_path: str | None = None
     module_name: str | None = None
     module_path: str | None = None
@@ -108,6 +109,19 @@ class CollectorCatalogEntry:
     host_access: str = HOST_ACCESS
     runtime_policy: str = BUILTIN_RUNTIME_POLICY
     provenance_scope: str | None = None
+    publisher_provenance_verified: bool = False
+    publisher_statement_hmac_verified: bool = False
+    publisher_identity_verified: bool = False
+    external_registry_verified: bool = False
+    publisher_id: str | None = None
+    publisher_name: str | None = None
+    distribution_name: str | None = None
+    distribution_version: str | None = None
+    distribution_channel: str | None = None
+    distribution_origin: str | None = None
+    distribution_trust_scope: str | None = None
+    distribution_verification_source: str | None = None
+    external_verification: str | None = None
 
     @property
     def supports_current_platform(self) -> bool:
@@ -136,6 +150,7 @@ class CollectorCatalogEntry:
             "entry_point_value": self.entry_point_value,
             "load_error": self.load_error,
             "provenance_verified": self.provenance_verified,
+            "provenance_schema_version": self.provenance_schema_version,
             "provenance_path": self.provenance_path,
             "module_name": self.module_name,
             "module_path": self.module_path,
@@ -149,6 +164,19 @@ class CollectorCatalogEntry:
             "host_access": self.host_access,
             "runtime_policy": self.runtime_policy,
             "provenance_scope": self.provenance_scope,
+            "publisher_provenance_verified": self.publisher_provenance_verified,
+            "publisher_statement_hmac_verified": self.publisher_statement_hmac_verified,
+            "publisher_identity_verified": self.publisher_identity_verified,
+            "external_registry_verified": self.external_registry_verified,
+            "publisher_id": self.publisher_id,
+            "publisher_name": self.publisher_name,
+            "distribution_name": self.distribution_name,
+            "distribution_version": self.distribution_version,
+            "distribution_channel": self.distribution_channel,
+            "distribution_origin": self.distribution_origin,
+            "distribution_trust_scope": self.distribution_trust_scope,
+            "distribution_verification_source": self.distribution_verification_source,
+            "external_verification": self.external_verification,
             "supports_current_platform": self.supports_current_platform,
         }
 
@@ -218,6 +246,12 @@ def collector_catalog_from_registry(
 class _PluginLoadResult:
     catalog_entry: CollectorCatalogEntry
     collector: Collector | None = None
+
+
+def _optional_catalog_str(value: object) -> str | None:
+    if value is None:
+        return None
+    return str(value)
 
 
 def _builtin_collectors() -> tuple[Collector, ...]:
@@ -317,6 +351,9 @@ def _catalog_entry_for_plugin(
             entry_point_name=entry_point.name,
             entry_point_value=entry_point.value,
             provenance_verified=True,
+            provenance_schema_version=int(
+                provenance_catalog["provenance_schema_version"]
+            ),
             provenance_path=str(provenance_catalog["provenance_path"]),
             module_name=str(provenance_catalog["module_name"]),
             module_path=str(provenance_catalog["module_path"]),
@@ -330,7 +367,42 @@ def _catalog_entry_for_plugin(
             isolation_boundary=PLUGIN_ISOLATION_BOUNDARY,
             host_access=PLUGIN_HOST_ACCESS,
             runtime_policy=PLUGIN_RUNTIME_POLICY,
-            provenance_scope=PLUGIN_PROVENANCE_SCOPE,
+            provenance_scope=str(provenance_catalog["provenance_scope"]),
+            publisher_provenance_verified=bool(
+                provenance_catalog["publisher_provenance_verified"]
+            ),
+            publisher_statement_hmac_verified=bool(
+                provenance_catalog["publisher_statement_hmac_verified"]
+            ),
+            publisher_identity_verified=bool(
+                provenance_catalog["publisher_identity_verified"]
+            ),
+            external_registry_verified=bool(
+                provenance_catalog["external_registry_verified"]
+            ),
+            publisher_id=_optional_catalog_str(provenance_catalog["publisher_id"]),
+            publisher_name=_optional_catalog_str(provenance_catalog["publisher_name"]),
+            distribution_name=_optional_catalog_str(
+                provenance_catalog["distribution_name"]
+            ),
+            distribution_version=_optional_catalog_str(
+                provenance_catalog["distribution_version"]
+            ),
+            distribution_channel=_optional_catalog_str(
+                provenance_catalog["distribution_channel"]
+            ),
+            distribution_origin=_optional_catalog_str(
+                provenance_catalog["distribution_origin"]
+            ),
+            distribution_trust_scope=_optional_catalog_str(
+                provenance_catalog["distribution_trust_scope"]
+            ),
+            distribution_verification_source=_optional_catalog_str(
+                provenance_catalog["distribution_verification_source"]
+            ),
+            external_verification=_optional_catalog_str(
+                provenance_catalog["external_verification"]
+            ),
         ),
     )
 
@@ -382,6 +454,7 @@ def _catalog_entry_from_collector(
     entry_point_name: str | None,
     entry_point_value: str | None,
     provenance_verified: bool = False,
+    provenance_schema_version: int | None = None,
     provenance_path: str | None = None,
     module_name: str | None = None,
     module_path: str | None = None,
@@ -395,6 +468,19 @@ def _catalog_entry_from_collector(
     host_access: str = HOST_ACCESS,
     runtime_policy: str = BUILTIN_RUNTIME_POLICY,
     provenance_scope: str | None = None,
+    publisher_provenance_verified: bool = False,
+    publisher_statement_hmac_verified: bool = False,
+    publisher_identity_verified: bool = False,
+    external_registry_verified: bool = False,
+    publisher_id: str | None = None,
+    publisher_name: str | None = None,
+    distribution_name: str | None = None,
+    distribution_version: str | None = None,
+    distribution_channel: str | None = None,
+    distribution_origin: str | None = None,
+    distribution_trust_scope: str | None = None,
+    distribution_verification_source: str | None = None,
+    external_verification: str | None = None,
 ) -> CollectorCatalogEntry:
     manifest = collector.manifest
     return CollectorCatalogEntry(
@@ -414,6 +500,7 @@ def _catalog_entry_from_collector(
         entry_point_name=entry_point_name,
         entry_point_value=entry_point_value,
         provenance_verified=provenance_verified,
+        provenance_schema_version=provenance_schema_version,
         provenance_path=provenance_path,
         module_name=module_name,
         module_path=module_path,
@@ -427,6 +514,19 @@ def _catalog_entry_from_collector(
         host_access=host_access,
         runtime_policy=runtime_policy,
         provenance_scope=provenance_scope,
+        publisher_provenance_verified=publisher_provenance_verified,
+        publisher_statement_hmac_verified=publisher_statement_hmac_verified,
+        publisher_identity_verified=publisher_identity_verified,
+        external_registry_verified=external_registry_verified,
+        publisher_id=publisher_id,
+        publisher_name=publisher_name,
+        distribution_name=distribution_name,
+        distribution_version=distribution_version,
+        distribution_channel=distribution_channel,
+        distribution_origin=distribution_origin,
+        distribution_trust_scope=distribution_trust_scope,
+        distribution_verification_source=distribution_verification_source,
+        external_verification=external_verification,
     )
 
 

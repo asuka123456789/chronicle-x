@@ -125,7 +125,8 @@ entry points in the `chroniclex.collectors` group are cataloged from metadata fi
 importing untrusted code. Trust alone is not enough to execute a plugin: trusted and not-disabled
 entries must pass signed sidecar provenance verification that binds the entry-point
 group/name/value, package metadata when available, collector manifest preview fields, entry module
-SHA-256, and a package-file SHA-256 manifest. The main process resolves module paths
+SHA-256, a package-file SHA-256 manifest, and schema v3 local publisher/distribution statements
+when present. The main process resolves module paths
 from `sys.path` without importing plugin
 modules or parent packages; it registers an `IsolatedCollectorProxy`, not the plugin collector
 object. Plugin code imports only in a child Python process after the child repeats the provenance and
@@ -135,13 +136,17 @@ manifest before collection.
 The collector catalog exposes origin, trust/enabled state, load status, package/entry-point
 metadata, capabilities, safety notes, provenance status, execution model, `sandboxed: false`,
 isolation boundary, host-access summary, runtime-policy summary, provenance scope, signed
-package-file count, and aggregate package-manifest SHA-256 fingerprint.
+package-file count, publisher/distribution provenance diagnostics, negative external-trust flags,
+and aggregate package-manifest SHA-256 fingerprint.
 `isolated_subprocess` means process-failure isolation and main-process import avoidance, not an OS
 sandbox. The child still has the same OS user privileges, but during plugin `collect()` the current
 Python runtime policy guards common file APIs to explicit collection roots plus the signed plugin
 package root, denies socket creation, and denies common subprocess launch APIs. The current signature
-covers only package files under the plugin package root rather than a publisher/distribution trust
-chain, and the runtime policy is not OS/container capability confinement.
+covers package files under the plugin package root plus optional schema v3 local
+publisher/distribution statements. Those publisher/distribution fields are sidecar-HMAC claims, not
+an external publisher trust chain; catalog flags keep `publisher_identity_verified` and
+`external_registry_verified` false. The child removes the HMAC key from its environment before
+plugin import, but the runtime policy is still not OS/container capability confinement.
 
 Runtime policy names, catalog fields, and enforcement entry points live behind
 `CollectorRuntimePolicy` in `chroniclex.collectors.runtime_policy`. Discovery and isolated execution

@@ -160,20 +160,20 @@ The repository now has a durable event-first architecture:
 
 18. **Signed collector provenance and subprocess execution boundary.**
    - Trusted plugin execution now requires a signed `.chroniclex-plugin.json` sidecar plus `CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY`; trust-list membership alone is not sufficient to register a plugin.
-   - The main process verifies entry-point group/name/value, package metadata when available, collector manifest preview fields, entry-module SHA-256, and the signed package-file SHA-256 manifest without importing plugin modules or parent packages.
+   - The main process verifies entry-point group/name/value, package metadata when available, collector manifest preview fields, entry-module SHA-256, the signed package-file SHA-256 manifest, and schema v3 local publisher/distribution statements without importing plugin modules or parent packages.
    - The registry stores an `IsolatedCollectorProxy`; actual plugin code imports only in a child Python process that repeats provenance/source-hash verification and checks the runtime `CollectorManifest` against the signed manifest.
-   - `/collectors`, `chroniclex collectors`, and the desktop collector panel expose `execution_model`, `sandboxed: false`, host-access diagnostics, runtime-policy diagnostics, provenance scope, signed package-file count, and aggregate package-manifest SHA-256 so subprocess isolation is not mistaken for an OS sandbox or entry-module-only check.
+   - `/collectors`, `chroniclex collectors`, and the desktop collector panel expose `execution_model`, `sandboxed: false`, host-access diagnostics, runtime-policy diagnostics, provenance scope, signed package-file count, aggregate package-manifest SHA-256, and schema v3 publisher/distribution provenance diagnostics with negative external-trust flags so subprocess isolation is not mistaken for an OS sandbox, registry attestation, or entry-module-only check.
    - Runtime policy names, catalog fields, and Python guard enforcement are centralized behind `CollectorRuntimePolicy`, so API/CLI/UI diagnostics are derived from the same contract that the child process applies.
    - During plugin `collect()`, the child process applies Python runtime guards that constrain common file APIs to explicit roots plus signed package files, deny socket creation, and deny common subprocess launch APIs.
-   - Acceptance evidence: collector-discovery tests cover unsigned/trusted failure, trusted signed API/CLI execution, disabled plugins, dotted-module parent-package non-import in the main process, child-side entry-module/provenance/helper-file/package-init tamper rejection before import, runtime manifest mismatch rejection, explicit-root file access, out-of-root file rejection, network rejection, and subprocess rejection.
+   - Acceptance evidence: collector-discovery tests cover unsigned/trusted failure, trusted signed API/CLI execution, disabled plugins, dotted-module parent-package non-import in the main process, schema v2 compatibility, schema v2 publisher-field confusion rejection, schema v3 publisher/distribution catalog fields, signed distribution mismatch rejection, publisher-field signature tamper rejection, child-side HMAC-key environment removal before plugin import, child-side entry-module/provenance/helper-file/package-init tamper rejection before import, runtime manifest mismatch rejection, explicit-root file access, out-of-root file rejection, network rejection, and subprocess rejection.
 
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
    - Signed provenance, subprocess execution, and Python runtime guards are implemented, but trusted plugins still run with the same OS user privileges as Chronicle X.
-   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init tampering, while the runtime policy guards common Python file/network/subprocess APIs during `collect()`. This is still local sidecar integrity plus Python monkeypatching rather than publisher/distribution trust or OS/container capability confinement.
-   - Add signed distribution/publisher provenance plus process/container or platform-native permission enforcement before encouraging arbitrary third-party collectors.
-   - Acceptance evidence: sandboxed collectors have bounded filesystem/API capabilities, package-manifest verification remains enforced, signed distribution provenance is auditable, and failures are reported without compromising the host process.
+   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. This is still local sidecar integrity plus Python monkeypatching rather than external publisher/registry trust or OS/container capability confinement.
+   - Add process/container or platform-native permission enforcement and an external publisher trust model before encouraging arbitrary third-party collectors.
+   - Acceptance evidence: sandboxed collectors have bounded filesystem/API capabilities, package-manifest verification remains enforced, publisher/distribution provenance remains auditable, and failures are reported without compromising the host process.
 
 ## UX weaknesses to resolve
 
@@ -229,9 +229,9 @@ The repository now has a durable event-first architecture:
 
 ## Missing feature sequence
 
-1. OS-level collector capability sandboxing and signed distribution/publisher provenance before broad third-party collector distribution.
+1. OS-level collector capability sandboxing and external publisher/registry trust before broad third-party collector distribution.
 2. Rich export formats for citation-backed reports after the deterministic Markdown contract stays stable.
 
 ## Next highest-value task
 
-Design the OS-level collector capability sandbox and signed distribution/publisher trust model that builds on the current package-file provenance plus subprocess boundary.
+Design the OS-level collector capability sandbox and external publisher/registry trust model that builds on the current package-file plus local publisher/distribution sidecar provenance and subprocess boundary.

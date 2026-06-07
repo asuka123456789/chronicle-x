@@ -85,7 +85,12 @@ class IsolatedCollectorProxy:
 
 
 def _subprocess_environment(*, signing_key: str) -> dict[str, str]:
-    """Preserve import paths and pass the provenance key outside argv."""
+    """Preserve import paths and pass the provenance key outside argv.
+
+    The child process removes this symmetric key from its environment before importing plugin
+    code. This is still a local HMAC integrity mechanism, not a protected secret boundary against
+    malicious trusted plugins running as the same OS user.
+    """
 
     env = dict(os.environ)
     current_pythonpath = os.pathsep.join(path for path in sys.path if path)
@@ -96,6 +101,15 @@ def _subprocess_environment(*, signing_key: str) -> dict[str, str]:
         env["PYTHONPATH"] = current_pythonpath
     env[PROVENANCE_KEY_ENV] = signing_key
     return env
+
+
+def _pop_provenance_signing_key(parser: argparse.ArgumentParser) -> str:
+    """Return the child-process HMAC key and remove it before plugin import."""
+
+    signing_key = os.environ.pop(PROVENANCE_KEY_ENV, None)
+    if not signing_key:
+        parser.error(f"missing required environment variable: {PROVENANCE_KEY_ENV}")
+    return signing_key
 
 
 def run_isolated_entry_point(
@@ -121,6 +135,7 @@ def run_isolated_entry_point(
         package_name=package_name,
         package_version=package_version,
     )
+    del signing_key
     collector = _load_collector(entry_point)
     _validate_runtime_manifest(provenance, collector.manifest)
     context = _context_from_payload(request)
@@ -144,15 +159,12 @@ def main() -> None:
     parser.add_argument("--package-name", default=None)
     parser.add_argument("--package-version", default=None)
     args = parser.parse_args()
-    signing_key = os.environ.get(PROVENANCE_KEY_ENV)
-    if not signing_key:
-        parser.error(f"missing required environment variable: {PROVENANCE_KEY_ENV}")
     request = json.loads(sys.stdin.read())
     payload = run_isolated_entry_point(
         entry_point_group=args.entry_point_group,
         entry_point_name=args.entry_point_name,
         entry_point_value=args.entry_point_value,
-        signing_key=signing_key,
+        signing_key=_pop_provenance_signing_key(parser),
         request=request,
         package_name=args.package_name,
         package_version=args.package_version,

@@ -36,7 +36,10 @@ python -m chroniclex.cli scan-collector journal_plugin --trust journal_plugin --
 Installed entry points in `chroniclex.collectors` are listed by metadata first. A plugin runs only
 when its entry-point name or `package:name` is trusted, not disabled, and backed by a signed
 `.chroniclex-plugin.json` sidecar whose entry-module and package-file SHA-256 hashes still match.
-Plugin code runs in a separate Python process after child-side revalidation, but that process is not
+Schema v3 sidecars can also expose signed local publisher/distribution diagnostics in the catalog;
+these are local HMAC-protected statements with `external_verification: "none"`, not external registry
+attestations. Plugin code runs in a
+separate Python process after child-side revalidation, but that process is not
 an OS sandbox. During `collect()`, Chronicle X applies Python runtime guards that allow common file
 APIs only under explicit roots plus the signed plugin package, deny socket creation, and deny common
 subprocess launch APIs; the plugin still has the same OS user privileges, so treat this as a guardrail
