@@ -143,6 +143,11 @@ package root, denies socket creation, and denies common subprocess launch APIs. 
 covers only package files under the plugin package root rather than a publisher/distribution trust
 chain, and the runtime policy is not OS/container capability confinement.
 
+Runtime policy names, catalog fields, and enforcement entry points live behind
+`CollectorRuntimePolicy` in `chroniclex.collectors.runtime_policy`. Discovery and isolated execution
+derive from the same policy object so future OS/container sandbox work can replace the enforcement
+backend without letting CLI/API/UI diagnostics drift from the actual boundary.
+
 Collectors may also receive a `progress_sink` through `CollectionContext`. Progress events are intentionally coarse and metadata-only: collector name, stage, visited count, event count, and current path. They are suitable for local UI transparency without requiring collectors to expose file contents or unstable internal traversal details.
 
 Document preview extraction uses the same collector contract but is kept as a separate collector capability from filesystem metadata. `content_preview_bytes=0` produces metadata-only `DocumentObserved` events. Non-zero preview requests are capped per document, sanitized, redacted before storage, and reflected in event metadata/evidence with requested, effective, returned, truncation, redaction counts, the resolved redaction policy, and the exact parser provenance. The redaction policy is intentionally a named built-in contract: `default` preserves existing secret/email safeguards, `strict` adds URL credential/query-value and long opaque-token coverage, and `custom` can select built-in rules without accepting arbitrary regexes. Parser provenance records the built-in parser name/version, format family, extraction strategy, external-dependency flag, and read limits so future semantic indexing can decide whether a preview is safe and reproducible before embedding it. Collector warnings may include paths and parser failures but must not include preview bodies.

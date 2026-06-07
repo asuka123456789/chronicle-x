@@ -35,15 +35,19 @@ from chroniclex.collectors.filesystem import FileSystemCollector
 from chroniclex.collectors.isolated import IsolatedCollectorProxy
 from chroniclex.collectors.photo_exif import PhotoExifCollector
 from chroniclex.collectors.provenance import load_collector_plugin_provenance
+from chroniclex.collectors.runtime_policy import (
+    BUILTIN_COLLECTOR_RUNTIME_POLICY,
+    PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+)
 
 DEFAULT_COLLECTOR_ENTRY_POINT_GROUP = "chroniclex.collectors"
-BUILTIN_ISOLATION_BOUNDARY = "same_python_process"
-BUILTIN_RUNTIME_POLICY = "collector_contract_only"
-HOST_ACCESS = "same_user_same_filesystem_same_network"
-PLUGIN_HOST_ACCESS = "same_user_same_os_privileges_python_runtime_guards"
+BUILTIN_ISOLATION_BOUNDARY = BUILTIN_COLLECTOR_RUNTIME_POLICY.isolation_boundary
+BUILTIN_RUNTIME_POLICY = BUILTIN_COLLECTOR_RUNTIME_POLICY.name
+HOST_ACCESS = BUILTIN_COLLECTOR_RUNTIME_POLICY.host_access
+PLUGIN_HOST_ACCESS = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.host_access
 PLUGIN_EXECUTION_MODEL = "isolated_subprocess"
-PLUGIN_ISOLATION_BOUNDARY = "separate_python_process_with_runtime_policy_guards"
-PLUGIN_RUNTIME_POLICY = "explicit_roots_and_signed_package_files_no_network_no_subprocess"
+PLUGIN_ISOLATION_BOUNDARY = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.isolation_boundary
+PLUGIN_RUNTIME_POLICY = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name
 PLUGIN_PROVENANCE_SCOPE = "package_file_sha256"
 
 

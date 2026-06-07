@@ -45,9 +45,16 @@ from chroniclex.collectors.photo_exif import (
     PhotoParserProvenance,
     supported_photo_extensions,
 )
+from chroniclex.collectors.runtime_policy import (
+    BUILTIN_COLLECTOR_RUNTIME_POLICY,
+    PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+    CollectorRuntimePolicy,
+)
 
 __all__ = [
+    "BUILTIN_COLLECTOR_RUNTIME_POLICY",
     "DEFAULT_COLLECTOR_ENTRY_POINT_GROUP",
+    "PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY",
     "BrowserHistoryCollector",
     "BrowserHistoryKind",
     "BrowserProfile",
@@ -62,6 +69,7 @@ __all__ = [
     "CollectorRegistration",
     "CollectorRegistry",
     "CollectorRegistryBuild",
+    "CollectorRuntimePolicy",
     "DevelopmentSourceCollector",
     "DocumentCollector",
     "DocumentKind",

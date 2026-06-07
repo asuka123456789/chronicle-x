@@ -3,15 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import builtins
-import contextlib
-import io
 import json
 import os
-import socket
 import subprocess
 import sys
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +17,7 @@ from chroniclex.collectors.provenance import (
     CollectorPluginProvenance,
     load_collector_plugin_provenance,
 )
+from chroniclex.collectors.runtime_policy import enforce_collector_runtime_policy
 from chroniclex.domain.events import LifeEvent
 
 PROVENANCE_KEY_ENV = "CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY"
@@ -128,7 +124,7 @@ def run_isolated_entry_point(
     collector = _load_collector(entry_point)
     _validate_runtime_manifest(provenance, collector.manifest)
     context = _context_from_payload(request)
-    with _collector_runtime_policy(provenance, context):
+    with enforce_collector_runtime_policy(provenance, context):
         result = collector.collect(context)
     return {
         "collector_name": result.collector_name,
@@ -229,145 +225,6 @@ def _is_runtime_collector(candidate: object) -> TypeGuard[_RuntimeCollector]:
     )
 
 
-@contextlib.contextmanager
-def _collector_runtime_policy(
-    provenance: CollectorPluginProvenance,
-    context: CollectionContext,
-) -> Iterator[None]:
-    """Apply Python-level runtime guards around untrusted plugin collection.
-
-    This is intentionally not described as an OS sandbox: the child still has the same OS user
-    privileges, but common Python file APIs are restricted to explicit roots plus the verified
-    plugin package boundary, socket creation is denied, and subprocess spawning is denied by
-    default during collect().
-    """
-
-    allowed_paths = _runtime_allowed_paths(provenance, context)
-    original_open = builtins.open
-    original_io_open = io.open
-    original_os_open = os.open
-    original_stat = os.stat
-    original_lstat = os.lstat
-    original_listdir = os.listdir
-    original_scandir = os.scandir
-    original_socket = socket.socket
-    original_create_connection = socket.create_connection
-    original_popen = subprocess.Popen
-    original_run = subprocess.run
-    original_call = subprocess.call
-    original_check_call = subprocess.check_call
-    original_check_output = subprocess.check_output
-    original_system = os.system
-
-    def checked_open(file: Any, *args: Any, **kwargs: Any) -> Any:
-        _ensure_runtime_path_allowed(file, allowed_paths)
-        return original_open(file, *args, **kwargs)
-
-    def checked_io_open(file: Any, *args: Any, **kwargs: Any) -> Any:
-        _ensure_runtime_path_allowed(file, allowed_paths)
-        return original_io_open(file, *args, **kwargs)
-
-    def checked_os_open(
-        path: Any,
-        flags: int,
-        mode: int = 0o777,
-        *,
-        dir_fd: int | None = None,
-    ) -> int:
-        _ensure_runtime_path_allowed(path, allowed_paths, dir_fd=dir_fd)
-        return original_os_open(path, flags, mode, dir_fd=dir_fd)
-
-    def checked_stat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
-        _ensure_runtime_path_allowed(path, allowed_paths, dir_fd=kwargs.get("dir_fd"))
-        return original_stat(path, *args, **kwargs)
-
-    def checked_lstat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
-        _ensure_runtime_path_allowed(path, allowed_paths, dir_fd=kwargs.get("dir_fd"))
-        return original_lstat(path, *args, **kwargs)
-
-    def checked_listdir(path: Any = ".") -> Any:
-        _ensure_runtime_path_allowed(path, allowed_paths)
-        return original_listdir(path)
-
-    def checked_scandir(path: Any = ".") -> Any:
-        _ensure_runtime_path_allowed(path, allowed_paths)
-        return original_scandir(path)
-
-    def denied_socket(*args: Any, **kwargs: Any) -> Any:
-        raise PermissionError("collector runtime policy denies network access")
-
-    def denied_subprocess(*args: Any, **kwargs: Any) -> Any:
-        raise PermissionError("collector runtime policy denies subprocess access")
-
-    builtins.open = checked_open
-    io.open = checked_io_open
-    os.open = checked_os_open
-    os.stat = checked_stat
-    os.lstat = checked_lstat
-    os.listdir = checked_listdir
-    os.scandir = checked_scandir
-    socket.socket = denied_socket  # type: ignore[misc, assignment]
-    socket.create_connection = denied_socket
-    subprocess.Popen = denied_subprocess  # type: ignore[misc,assignment]
-    subprocess.run = denied_subprocess
-    subprocess.call = denied_subprocess
-    subprocess.check_call = denied_subprocess
-    subprocess.check_output = denied_subprocess
-    os.system = denied_subprocess
-    try:
-        yield
-    finally:
-        builtins.open = original_open
-        io.open = original_io_open
-        os.open = original_os_open
-        os.stat = original_stat
-        os.lstat = original_lstat
-        os.listdir = original_listdir
-        os.scandir = original_scandir
-        socket.socket = original_socket  # type: ignore[misc]
-        socket.create_connection = original_create_connection
-        subprocess.Popen = original_popen  # type: ignore[misc]
-        subprocess.run = original_run
-        subprocess.call = original_call
-        subprocess.check_call = original_check_call
-        subprocess.check_output = original_check_output
-        os.system = original_system
-
-
-def _runtime_allowed_paths(
-    provenance: CollectorPluginProvenance,
-    context: CollectionContext,
-) -> tuple[str, ...]:
-    paths = (*tuple(context.roots), provenance.package_root)
-    return tuple(_runtime_policy_path(path) for path in paths)
-
-
-def _ensure_runtime_path_allowed(
-    path: object,
-    allowed_paths: tuple[str, ...],
-    *,
-    dir_fd: int | None = None,
-) -> None:
-    if isinstance(path, int):
-        return
-    if dir_fd is not None:
-        raise PermissionError("collector runtime policy denies dir_fd filesystem access")
-    candidate = _runtime_policy_path(path)
-    if any(_runtime_path_is_within(candidate, allowed) for allowed in allowed_paths):
-        return
-    raise PermissionError(f"collector runtime policy denies filesystem access: {path}")
-
-
-def _runtime_policy_path(path: Any) -> str:
-    if isinstance(path, bytes):
-        path = os.fsdecode(path)
-    return os.path.normcase(os.path.abspath(os.path.expanduser(os.fsdecode(path))))
-
-
-def _runtime_path_is_within(candidate: str, allowed: str) -> bool:
-    if candidate == allowed:
-        return True
-    return candidate.startswith(f"{allowed}{os.sep}")
 
 
 def _context_to_payload(context: CollectionContext) -> dict[str, Any]:
