@@ -35,8 +35,8 @@ flowchart LR
 | Plugin boundary | Entry-point discovery without import, signed `.chroniclex-plugin.json` sidecars, package-file SHA-256 manifests, schema v3 local publisher/distribution statements, installed distribution metadata fingerprints, isolated subprocess execution, child-side revalidation, and Python runtime guards. |
 | Derived intelligence | Deterministic life chapters, project dormancy signals, yearly timeline analytics, local semantic search with rebuildable vector rows, and citation-backed Markdown reports. |
 | Persistence/API | SQLAlchemy persistence, normalized graph/entity indexes, repository-backed FastAPI endpoints, loopback Host/CORS guardrails, and explicit health/rebuild surfaces for derived indexes. |
-| Desktop shell | React + TypeScript + Electron + Tailwind app with native directory selection, scan progress, cancellation, evidence inspection, graph browsing, analytics, semantic search, reports, and browser profile approval. |
-| Verification | Backend tests, ruff, mypy, frontend lint/typecheck/build gates, Docker assets, and GitHub Actions CI. |
+| Desktop shell | React + TypeScript + Electron + Tailwind app with native directory selection, scan progress, cancellation, evidence inspection, graph browsing, analytics, semantic search, reports, browser profile approval, CSP, and tested renderer-isolation invariants. |
+| Verification | Backend tests, ruff, mypy, frontend lint/typecheck/build gates, Electron security-contract tests, Docker assets, and GitHub Actions CI. |
 
 ## Quick start
 
@@ -88,7 +88,7 @@ npm run build
 npm run electron:dev
 ```
 
-The frontend is intentionally API-client driven: Electron provides the local desktop shell and native directory picker, while the renderer consumes the same local API surfaces that can be used in browser development mode.
+The frontend is intentionally API-client driven: Electron provides the local desktop shell and native directory picker, while the renderer consumes the same local API surfaces that can be used in browser development mode. Electron security invariants are checked with `npm run security:electron` and are included in the unified verifier.
 
 ## Trust and privacy posture
 
@@ -158,7 +158,7 @@ Or run the unified verifier from the repository root:
 .\scripts\verify.ps1
 ```
 
-The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, local API Host/CORS guardrails, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json) and checks renderer/Electron TypeScript rather than generated build output.
+The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, local API Host/CORS guardrails, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json), checks renderer/Electron TypeScript, builds the app, and runs Electron security-contract assertions for renderer isolation, permissions, navigation, CSP, and loopback API base URLs.
 
 ## Repository layout
 

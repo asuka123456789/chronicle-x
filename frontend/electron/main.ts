@@ -1,10 +1,27 @@
 import { BrowserWindow, app, dialog, ipcMain, shell, type OpenDialogOptions } from "electron";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import {
+  SECURE_WEB_PREFERENCES,
+  SELECT_DIRECTORY_CHANNEL,
+  denyPermissionRequest,
+  isAllowedAppNavigation,
+  isExternalHttpNavigation,
+  normalizeLoopbackHttpOrigin,
+} from "./security.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-const selectDirectoryChannel = "chroniclex:select-directory";
+const devServerUrl =
+  process.env.VITE_DEV_SERVER_URL === undefined
+    ? undefined
+    : normalizeLoopbackHttpOrigin(process.env.VITE_DEV_SERVER_URL, "VITE_DEV_SERVER_URL");
+const appDistDirectory = path.join(__dirname, "../dist");
+
+function openExternalHttp(url: string): void {
+  if (isExternalHttpNavigation(url)) {
+    void shell.openExternal(url);
+  }
+}
 
 async function createWindow() {
   const window = new BrowserWindow({
@@ -16,36 +33,33 @@ async function createWindow() {
     backgroundColor: "#020617",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
+      ...SECURE_WEB_PREFERENCES,
     },
   });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    openExternalHttp(url);
     return { action: "deny" };
   });
   window.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
+    denyPermissionRequest(callback);
   });
   window.webContents.on("will-navigate", (event, url) => {
-    const allowedPrefix = devServerUrl ?? "file://";
-    if (!url.startsWith(allowedPrefix)) {
+    if (!isAllowedAppNavigation(url, { devServerUrl, distDirectory: appDistDirectory })) {
       event.preventDefault();
-      void shell.openExternal(url);
+      openExternalHttp(url);
     }
   });
 
   if (devServerUrl) {
     await window.loadURL(devServerUrl);
   } else {
-    await window.loadFile(path.join(__dirname, "../dist/index.html"));
+    await window.loadFile(path.join(appDistDirectory, "index.html"));
   }
 }
 
 app.whenReady().then(() => {
-  ipcMain.handle(selectDirectoryChannel, async (event) => {
+  ipcMain.handle(SELECT_DIRECTORY_CHANNEL, async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
     const options: OpenDialogOptions = {
       title: "Choose a Chronicle X scan root",

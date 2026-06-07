@@ -1,9 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
-
-const selectDirectoryChannel = "chroniclex:select-directory";
+import { SELECT_DIRECTORY_CHANNEL, resolveApiBaseUrl } from "./security.js";
 
 contextBridge.exposeInMainWorld("chroniclex", {
   platform: process.platform,
-  apiBaseUrl: process.env.CHRONICLEX_API_BASE_URL ?? "http://127.0.0.1:8000",
-  selectDirectory: () => ipcRenderer.invoke(selectDirectoryChannel),
+  apiBaseUrl: resolveApiBaseUrl(),
+  selectDirectory: () => ipcRenderer.invoke(SELECT_DIRECTORY_CHANNEL),
 });

@@ -59,9 +59,11 @@ This allows users to inspect why Chronicle X believes something and delete or ig
 ## Engineering controls already applied
 
 - Collector capabilities are declared explicitly.
-- The Electron preload file exposes a narrow bridge: platform, local API URL, and a fixed native directory-picker IPC call.
+- The Electron preload file exposes a narrow bridge: platform, a loopback-validated local API URL, and a fixed native directory-picker IPC call.
 - The frontend uses HTTP APIs instead of Node integration in renderer code.
-- Electron renderer permission requests are denied by default.
+- Electron renderer permission requests are denied by default through a tested security helper.
+- Electron navigation is constrained to the exact local Vite origin in development or the packaged `dist` directory in production; denied `http(s)` navigations open externally, while `file:` and `javascript:` denials are not handed to the OS shell.
+- The renderer document carries a restrictive CSP that disallows object/embed content, frames, forms, and broad base URIs while allowing only explicit loopback API/HMR connections.
 - The local API persists events before updating the in-memory graph.
 - The local API network boundary is centralized in settings and `configure_local_api_security()`: bind hosts must be loopback, Host headers must match exact local allowlist entries including `testserver` for tests, CORS origins must be explicit loopback `http(s)` origins with no path/query/fragment, and preflight requests with bad Host headers fail before CORS response headers are emitted.
 - The checked `chroniclex serve-api` launcher and backend Docker command use `127.0.0.1` by default; opting into `0.0.0.0`, LAN IPs, public hosts, or wildcard CORS requires changing code/config against a new remote-access threat model.
@@ -75,4 +77,4 @@ This allows users to inspect why Chronicle X believes something and delete or ig
 - The timeline analytics service operates over persisted event metadata instead of raw artifacts, excludes inferred events by default, and preserves source event IDs at total, year, and project/interest signal levels so summaries remain inspectable.
 - The semantic search service operates over persisted event metadata instead of raw artifacts, uses a local no-dependency embedding provider by default, excludes inferred events by default, preserves source event IDs and confidence/provenance metadata on every result, stores only vectors plus hashes/field names/safety metadata in `semantic_vector_indexes`, and refuses to embed document previews unless redaction happened before storage, policy metadata is acceptable, arbitrary custom regexes were disabled, parser provenance is complete, and preview byte bounds are valid.
 - The report generator operates over persisted event metadata instead of raw artifacts, excludes inferred events by default, emits Markdown with explicit citation keys and an appendix, records privacy/boundedness omissions, and refuses to quote document preview bodies unless snippets are explicitly enabled and the same redaction/provenance/byte gate passes.
-- Backend tests cover collector behavior, trusted/untrusted plugin discovery, event schema migration, legacy repository/API reads, preview gates, local API Host/CORS rejection, semantic search/vector-index safety, report citation/privacy behavior, and API health.
+- Backend tests cover collector behavior, trusted/untrusted plugin discovery, event schema migration, legacy repository/API reads, preview gates, local API Host/CORS rejection, semantic search/vector-index safety, report citation/privacy behavior, and API health. Frontend verification covers lint/typecheck/build plus Electron security-contract assertions for renderer isolation, denied permissions, restricted navigation, CSP, and loopback-only API base URLs.

@@ -29,6 +29,7 @@ if (Test-Path -LiteralPath "frontend/node_modules") {
   try {
     Invoke-Checked { npm run lint }
     Invoke-Checked { npm run typecheck }
+    Invoke-Checked { npm run security:electron }
     Invoke-Checked { npm run build }
   }
   finally {

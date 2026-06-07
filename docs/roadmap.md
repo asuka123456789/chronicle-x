@@ -173,6 +173,12 @@ The repository now has a durable event-first architecture:
    - `chroniclex serve-api` and the backend Docker default bind Uvicorn to `127.0.0.1`; non-loopback bind-host attempts fail closed.
    - Acceptance evidence: API tests cover allowed/rejected Host headers, bad Host rejection before CORS preflight, allowed loopback CORS origins, rejected non-loopback origins, settings normalization/rejection, and CLI loopback bind-host enforcement.
 
+20. **Electron shell security contract checks.**
+   - Electron renderer isolation, preload channel scope, denied permission requests, loopback-only API base URL resolution, exact-origin development navigation, packaged `dist`-only file navigation, external-navigation filtering, and CSP directives are centralized in `frontend/electron/security.ts` plus `frontend/tests/electron-security.test.mjs`.
+   - `CHRONICLEX_API_BASE_URL` now fails closed for public/LAN hosts, path/query/fragment values, credentials, and non-HTTP schemes instead of exposing arbitrary origins through preload.
+   - Main-process navigation no longer uses string-prefix matching for the Vite dev server and no longer passes denied `file:` or `javascript:` URLs to `shell.openExternal()`.
+   - Acceptance evidence: `npm run security:electron` is part of `scripts/verify.ps1` and asserts `nodeIntegration: false`, `contextIsolation: true`, sandboxed preload, fixed directory-picker IPC channel, denied permissions, restricted navigation, CSP, and loopback API origins.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
@@ -224,10 +230,10 @@ The repository now has a durable event-first architecture:
    - Any future LLM, richer documentary, export, or remote-sync-adjacent narrative path must preserve source IDs, confidence, omission records, generator configuration, and preview gates rather than summarizing from raw artifacts.
    - Acceptance evidence: tests prove every narrative/export path cites source events, respects document preview redaction provenance, and exposes confidence plus omission controls.
 
-5. **Packaged Electron security checklist remains incomplete.**
-   - Permission request handlers and a narrow preload bridge are in place.
-   - Add CSP headers, packaged-build checks, and automated assertions for navigation/preload invariants.
-   - Acceptance evidence: automated checks assert `nodeIntegration: false`, `contextIsolation: true`, denied renderer permissions, restricted navigation, and no broad preload bridge.
+5. **Future packaged Electron distribution hardening remains incomplete.**
+   - Renderer isolation, denied permissions, CSP, preload bridge scope, loopback API URL validation, and navigation invariants now have automated checks.
+   - Future packaged installers still need signing/notarization, update-channel integrity, production CSP review after packaging, and release-build smoke tests that run against the actual packaged artifact rather than only source/build outputs.
+   - Acceptance evidence: packaged artifacts are signed where applicable, update metadata is verified before install, packaged startup preserves the tested local API and navigation boundaries, and release smoke tests fail on any renderer/preload broadening.
 
 ## Missing feature sequence
 

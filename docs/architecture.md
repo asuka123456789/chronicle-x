@@ -220,13 +220,13 @@ Desktop clients should call the API rather than importing backend internals. Thi
 
 ## Desktop bridge strategy
 
-The Electron renderer runs with `nodeIntegration: false`, `contextIsolation: true`, and a sandboxed preload. The preload exposes only:
+The Electron renderer runs with `nodeIntegration: false`, `contextIsolation: true`, and a sandboxed preload. These invariants live in `frontend/electron/security.ts` and are tested by `npm run security:electron`. The preload exposes only:
 
 - platform label,
-- configured local API base URL,
+- configured local API base URL after loopback-origin validation,
 - a `selectDirectory()` function that invokes a fixed IPC channel.
 
-The main process owns the native directory dialog and returns only the user-selected path. It does not expose filesystem read/write primitives to the renderer. Renderer permission requests are denied by default, and external navigation is opened outside the app.
+The main process owns the native directory dialog and returns only the user-selected path. It does not expose filesystem read/write primitives to the renderer. Renderer permission requests are denied by default. Navigation is allowlisted to the exact local Vite origin during development or the packaged `dist` directory in production; denied `http(s)` destinations open externally, while denied `file:` and `javascript:` URLs are not passed to the OS shell. The app document carries a CSP that blocks object/embed content, frames, forms, broad base URIs, and non-loopback API connections.
 
 The desktop evidence view consumes persisted event payloads from the API, keeps event list queries bounded through filter and pagination controls, and displays the source URI, collector, confidence, metadata, entities, relationships, and privacy notes together. The graph index panel consumes the normalized graph endpoints, shows index health, pages entities by kind, and exposes the supporting events/relationships for a selected entity without scanning event JSON in the renderer. The analytics dashboard consumes `/analytics/timeline` and shows yearly project/interest signals only with preserved source-ID counts, collector provenance, and confidence summaries. The semantic search panel consumes `/search/semantic`, exposes query/limit/score/inferred-event/preview controls, and shows result score, collector, source-ID count, indexed fields, and preview-gate reason for each hit. The report generation panel consumes `/generate/report`, renders Markdown as text rather than raw HTML, exposes inference/preview/persistence controls, and shows citations plus omission records beside the prose. Browser history collection has its own approval panel: profile discovery previews only local profile/database metadata, then the user must approve a root before `/collect/browser-history` is called. UI conclusions should never be separated from their supporting event evidence.
 
