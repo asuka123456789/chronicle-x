@@ -90,6 +90,14 @@ npm run electron:dev
 
 The frontend is intentionally API-client driven: Electron provides the local desktop shell and native directory picker, while the renderer consumes the same local API surfaces that can be used in browser development mode. Electron security invariants are checked with `npm run security:electron` and are included in the unified verifier.
 
+For a single-command Windows technical preview after backend/frontend dependencies are installed, run:
+
+```powershell
+.\scripts\start-desktop-preview.ps1
+```
+
+The preview launcher starts `chroniclex serve-api` on a loopback host if a healthy API is not already running, points Electron at that local API, writes backend logs under `.chroniclex/logs/`, and stops the API process it started when the preview exits. Use `-DryRun` to verify the planned commands without starting processes.
+
 ### Distribution status
 
 The current project is ready for **source-based technical preview** workflows: a developer or internal tester can install the backend, start the loopback API, and run the Electron shell against it. It is **not yet a turnkey consumer installer**. The frontend package currently builds renderer/Electron assets and verifies security contracts, but it does not declare an Electron packaging toolchain, Windows installer target, signed release artifact, auto-update channel, or bundled Python backend bootstrap.

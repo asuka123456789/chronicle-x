@@ -63,6 +63,20 @@ uvicorn chroniclex.api.main:app --reload --host 127.0.0.1 --port 8000
 
 Optional network-boundary environment variables are fail-closed: `CHRONICLEX_API_BIND_HOST` accepts only loopback hosts (`127.0.0.1`, `localhost`, or `::1`), `CHRONICLEX_API_ALLOWED_HOSTS` accepts exact loopback Host values plus `testserver` for tests, and `CHRONICLEX_API_ALLOWED_ORIGINS` accepts only explicit loopback `http(s)` origins with no path, query, fragment, wildcard, LAN, or public host.
 
+## Start the desktop technical preview
+
+On Windows, after installing the backend and frontend dependencies from the README quick start, run:
+
+```powershell
+.\scripts\start-desktop-preview.ps1
+```
+
+The launcher is a source-tree technical preview, not an installer. It starts the local API on
+loopback if needed, sets `CHRONICLEX_API_BASE_URL` for the Electron shell, keeps backend stdout and
+stderr under `.chroniclex/logs/`, and cleans up only the API process it started. Use
+`.\scripts\start-desktop-preview.ps1 -DryRun` to inspect the exact commands and paths without
+starting the API or Electron.
+
 Then query:
 
 ```powershell

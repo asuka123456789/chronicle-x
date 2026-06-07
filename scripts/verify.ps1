@@ -16,6 +16,8 @@ function Test-PythonModule {
 
 Invoke-Checked { python -m pytest }
 
+Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
+
 if (Test-PythonModule -Name "ruff") {
   Invoke-Checked { python -m ruff check backend/src backend/tests benchmarks }
 }

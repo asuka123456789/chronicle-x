@@ -27,6 +27,7 @@ The repository now has a durable event-first architecture:
 - a desktop graph index panel that browses entities by kind and keeps entity detail tied to supporting events/relationships,
 - a desktop semantic search panel that surfaces result scores, collector provenance, indexed fields, source-ID counts, and preview-gate decisions,
 - a desktop report generation panel that renders Markdown as text and keeps citations/omissions next to generated prose,
+- a Windows source-tree desktop preview launcher that starts a loopback API and Electron shell without pretending to be a packaged installer,
 - backend tests, linting, type checking, frontend type/build gates, Docker, CI, docs, examples, and benchmark harness.
 
 ## Recently resolved
@@ -179,39 +180,44 @@ The repository now has a durable event-first architecture:
    - Main-process navigation no longer uses string-prefix matching for the Vite dev server and no longer passes denied `file:` or `javascript:` URLs to `shell.openExternal()`.
    - Acceptance evidence: `npm run security:electron` is part of `scripts/verify.ps1` and asserts `nodeIntegration: false`, `contextIsolation: true`, sandboxed preload, fixed directory-picker IPC channel, denied permissions, restricted navigation, CSP, and loopback API origins.
 
-21. **Collector runtime capability matrix and sandbox upgrade contract.**
+21. **Source-tree desktop technical preview launcher.**
+   - `scripts/start-desktop-preview.ps1` gives Windows technical testers one command to start the checked loopback API and Electron development shell after dependencies are installed.
+   - The launcher validates loopback host/port input, reuses an already healthy local API when present, writes backend stdout/stderr under `.chroniclex/logs/`, sets `CHRONICLEX_API_BASE_URL` for Electron, and stops only the API process it started.
+   - Acceptance evidence: `scripts/verify.ps1` runs the launcher in `-DryRun` mode so command/path validation stays covered without opening Electron during verification.
+
+22. **Collector runtime capability matrix and sandbox upgrade contract.**
    - `CollectorRuntimePolicy` now carries a catalog-visible capability profile instead of only a runtime-policy name, host-access summary, and `sandboxed` flag.
    - Built-in and guarded plugin catalog entries expose allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity/environment boundaries, bypass resistance, residual risks, and sandbox upgrade requirements in API, CLI, and desktop surfaces.
    - Guarded plugin entries continue to report `sandboxed: false`, same-OS-user host access, Python-runtime-guard bypass risks, and local-sidecar-only publisher/distribution trust so current controls cannot be mistaken for OS/container confinement or external registry attestation.
    - Acceptance evidence: runtime-policy tests lock the full catalog contract; collector-discovery tests assert trusted, disabled/unloaded, API, CLI, and built-in catalog entries expose the capability matrix without overclaiming sandbox or external publisher trust.
 
-22. **Isolated collector child environment minimization.**
+23. **Isolated collector child environment minimization.**
    - Guarded plugin subprocesses now receive an allowlisted runtime environment rather than the parent desktop process's complete environment, preventing unrelated host environment secrets from being inherited by trusted plugin code.
    - The provenance HMAC key remains a transient child-only bootstrap value and is removed before plugin import; the capability matrix exposes the environment boundary so API, CLI, and desktop diagnostics match the runtime behavior.
    - Acceptance evidence: collector-discovery tests assert arbitrary parent environment secrets are omitted from both plugin import and `collect()`, while the child still receives Python import paths and the transient provenance key needed for child-side revalidation.
 
-23. **Collector sandbox backend selection and fail-closed requirement gate.**
+24. **Collector sandbox backend selection and fail-closed requirement gate.**
    - Sandbox backend selection now lives behind `chroniclex.collectors.sandbox` instead of being implicit in plugin discovery.
    - API, CLI, and desktop collector catalogs expose `sandbox_backend`, backend availability, OS-enforcement status, whether OS sandboxing is required, and the failure reason when a trusted plugin cannot satisfy that requirement.
    - `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` and CLI `--require-os-sandbox` leave trusted plugins catalog-visible but unloaded when the selected backend is only Python runtime guards.
    - Acceptance evidence: collector-discovery tests prove the default `python_runtime_guards` backend cannot satisfy OS/container sandbox requirements, CLI catalog output reports the fail-closed sandbox gate, unknown backend names are rejected, and settings parse the sandbox requirement from environment.
 
-24. **Collector runtime policy handoff is explicit across the sandbox boundary.**
+25. **Collector runtime policy handoff is explicit across the sandbox boundary.**
    - Runtime policy selection now has a fail-closed resolver and is passed from the selected sandbox backend into `IsolatedCollectorProxy`, then through the child runner CLI before enforcement.
    - The isolated child resolves the requested policy before plugin import, so future backend additions cannot show one runtime policy in the catalog while executing another.
    - Acceptance evidence: runtime-policy tests lock explicit resolution and unknown-policy rejection; collector-discovery tests assert trusted plugin proxies receive the Python-guard policy selected by the backend and that child execution rejects unknown runtime policies before import.
 
-25. **Collector sandbox backends own child launch command construction.**
+26. **Collector sandbox backends own child launch command construction.**
    - `CollectorSandboxBackend` now produces a `CollectorSandboxLaunchSpec` that names the backend, execution model, launcher kind, runtime policy, OS-enforcement status, and child runner arguments.
    - `CollectorSandboxLaunchSpec` turns a verified `CollectorSandboxPluginLaunchRequest` into an immutable `CollectorSandboxCommandSpec`, so the full child command is backend-owned rather than reconstructed in `IsolatedCollectorProxy`.
    - Acceptance evidence: sandbox tests lock the Python-guard backend launch spec and full argv; collector-discovery tests capture the isolated child command and prove the proxy executes the command spec while the child environment remains allowlisted.
 
-26. **Collector sandbox backends own child environment shaping.**
+27. **Collector sandbox backends own child environment shaping.**
    - `CollectorSandboxEnvironmentSpec` centralizes the allowlisted parent environment keys, transient provenance-key environment name, Python UTF-8 default, and Python import path merge used by trusted plugin subprocesses.
    - `CollectorSandboxLaunchSpec` now builds both child arguments and the child environment, leaving `isolated.py` with a compatibility wrapper rather than an independent allowlist implementation.
    - Acceptance evidence: sandbox tests assert the environment spec excludes unrelated host secrets while preserving Python runtime paths and the transient provenance key; collector-discovery tests still capture isolated launch envs through the proxy path.
 
-27. **Collector sandbox backend availability has probe evidence.**
+28. **Collector sandbox backend availability has probe evidence.**
    - Backend availability now resolves through `CollectorSandboxAvailabilityStatus` instead of only a stored boolean.
    - The selected backend records catalog-visible evidence for execution model, launcher kind, launcher implementation support, runtime policy, child runner module, OS-enforcement flag, and child-module resolution before trusted plugins register.
    - Acceptance evidence: sandbox tests prove the Python-guard backend reports positive child-module probe evidence and that missing child-runner modules fail closed; collector-discovery/API/UI surfaces include `sandbox_backend_availability_evidence`.
@@ -269,7 +275,7 @@ The repository now has a durable event-first architecture:
 
 5. **Future packaged Electron distribution hardening remains incomplete.**
    - Renderer isolation, denied permissions, CSP, preload bridge scope, loopback API URL validation, and navigation invariants now have automated checks.
-   - Future packaged installers still need signing/notarization, update-channel integrity, production CSP review after packaging, and release-build smoke tests that run against the actual packaged artifact rather than only source/build outputs.
+   - A source-tree technical preview launcher exists for Windows testers, but future packaged installers still need signing/notarization, update-channel integrity, backend runtime bundling, production CSP review after packaging, and release-build smoke tests that run against the actual packaged artifact rather than only source/build outputs.
    - Acceptance evidence: packaged artifacts are signed where applicable, update metadata is verified before install, packaged startup preserves the tested local API and navigation boundaries, and release smoke tests fail on any renderer/preload broadening.
 
 ## Missing feature sequence
