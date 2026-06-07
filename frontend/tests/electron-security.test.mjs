@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  BACKEND_COMMAND_ENV,
+  BACKEND_CWD_ENV,
+  BACKEND_MODE_ENV,
+  BACKEND_READY_TIMEOUT_MS_ENV,
+  DEFAULT_BACKEND_COMMAND,
+  DEFAULT_BACKEND_READY_TIMEOUT_MS,
+  buildManagedBackendLaunchSpec,
+  resolveBackendBootstrapConfig,
+} from "../dist-electron/electron/backend.js";
 import {
   DEFAULT_API_BASE_URL,
   SECURE_WEB_PREFERENCES,
@@ -17,6 +28,12 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, "..");
+
+function testEnv(overrides = {}) {
+  return {
+    ...overrides,
+  };
+}
 
 test("BrowserWindow preferences preserve renderer isolation invariants", () => {
   assert.deepEqual(SECURE_WEB_PREFERENCES, {
@@ -58,6 +75,107 @@ test("API base URL accepts only explicit loopback origins", () => {
   ]) {
     assert.throws(() => resolveApiBaseUrl(value), /CHRONICLEX_API_BASE_URL/);
   }
+});
+
+test("desktop backend bootstrap defaults to an externally managed loopback API", () => {
+  const config = resolveBackendBootstrapConfig({
+    env: testEnv(),
+    dataRoot: path.join(os.tmpdir(), "chroniclex-user-data"),
+  });
+
+  assert.deepEqual(config, {
+    mode: "external",
+    apiBaseUrl: DEFAULT_API_BASE_URL,
+  });
+});
+
+test("desktop managed backend launch spec preserves loopback and runtime data contracts", () => {
+  const dataRoot = path.join(os.tmpdir(), "chroniclex-managed-data");
+  const backendCwd = path.join(os.tmpdir(), "chroniclex-backend-cwd");
+  const config = resolveBackendBootstrapConfig({
+    dataRoot,
+    env: testEnv({
+      [BACKEND_MODE_ENV]: "managed",
+      [BACKEND_COMMAND_ENV]: "python3",
+      [BACKEND_CWD_ENV]: backendCwd,
+      [BACKEND_READY_TIMEOUT_MS_ENV]: "45000",
+      CHRONICLEX_API_BASE_URL: "http://[::1]:9123",
+      CHRONICLEX_DB: path.join(dataRoot, "custom.sqlite3"),
+    }),
+  });
+
+  assert.equal(config.mode, "managed");
+  assert.equal(config.apiBaseUrl, "http://[::1]:9123");
+  assert.equal(config.launch.command, "python3");
+  assert.deepEqual(config.launch.args, [
+    "-m",
+    "chroniclex.cli",
+    "serve-api",
+    "--host",
+    "::1",
+    "--port",
+    "9123",
+  ]);
+  assert.equal(config.launch.cwd, path.resolve(backendCwd));
+  assert.equal(config.launch.env.CHRONICLEX_HOME, path.resolve(dataRoot));
+  assert.equal(config.launch.env.CHRONICLEX_API_BIND_HOST, "::1");
+  assert.equal(config.launch.env.CHRONICLEX_API_BASE_URL, "http://[::1]:9123");
+  assert.equal(config.launch.env.CHRONICLEX_DB, path.join(dataRoot, "custom.sqlite3"));
+  assert.equal(config.launch.healthUrl, "http://[::1]:9123/health");
+  assert.equal(config.launch.readyTimeoutMs, 45000);
+  assert.equal(config.launch.stdoutLog, path.join(path.resolve(dataRoot), "logs", "desktop-backend.out.log"));
+  assert.equal(config.launch.stderrLog, path.join(path.resolve(dataRoot), "logs", "desktop-backend.err.log"));
+});
+
+test("desktop managed backend uses packaged userData unless CHRONICLEX_HOME overrides it", () => {
+  const packagedUserData = path.join(os.tmpdir(), "chroniclex-electron-user-data");
+  const configuredHome = path.join(os.tmpdir(), "chroniclex-configured-home");
+
+  const spec = buildManagedBackendLaunchSpec({
+    apiBaseUrl: DEFAULT_API_BASE_URL,
+    dataRoot: packagedUserData,
+    env: testEnv({ CHRONICLEX_HOME: configuredHome }),
+  });
+
+  assert.equal(spec.command, DEFAULT_BACKEND_COMMAND);
+  assert.equal(spec.dataRoot, path.resolve(configuredHome));
+  assert.equal(spec.env.CHRONICLEX_HOME, path.resolve(configuredHome));
+  assert.equal(spec.readyTimeoutMs, DEFAULT_BACKEND_READY_TIMEOUT_MS);
+});
+
+test("desktop managed backend rejects ambiguous or unsupported bootstrap settings", () => {
+  const dataRoot = path.join(os.tmpdir(), "chroniclex-invalid-bootstrap");
+
+  assert.throws(
+    () => resolveBackendBootstrapConfig({ env: testEnv({ [BACKEND_MODE_ENV]: "remote" }), dataRoot }),
+    /CHRONICLEX_DESKTOP_BACKEND_MODE/,
+  );
+  assert.throws(
+    () => buildManagedBackendLaunchSpec({ apiBaseUrl: "https://127.0.0.1:8443", dataRoot, env: testEnv() }),
+    /requires an http loopback API origin/,
+  );
+  assert.throws(
+    () => buildManagedBackendLaunchSpec({ apiBaseUrl: "http://localhost", dataRoot, env: testEnv() }),
+    /requires an explicit API port/,
+  );
+  assert.throws(
+    () =>
+      buildManagedBackendLaunchSpec({
+        apiBaseUrl: DEFAULT_API_BASE_URL,
+        dataRoot,
+        env: testEnv({ [BACKEND_READY_TIMEOUT_MS_ENV]: "0" }),
+      }),
+    /CHRONICLEX_BACKEND_READY_TIMEOUT_MS/,
+  );
+  assert.throws(
+    () =>
+      buildManagedBackendLaunchSpec({
+        apiBaseUrl: DEFAULT_API_BASE_URL,
+        dataRoot,
+        env: testEnv({ [BACKEND_COMMAND_ENV]: "   " }),
+      }),
+    /CHRONICLEX_BACKEND_COMMAND/,
+  );
 });
 
 test("dev navigation checks exact local origin instead of string prefixes", () => {

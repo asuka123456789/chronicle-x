@@ -2,6 +2,12 @@ import { BrowserWindow, app, dialog, ipcMain, shell, type OpenDialogOptions } fr
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import {
+  resolveBackendBootstrapConfig,
+  startManagedBackend,
+  waitForManagedBackendHealth,
+  type ManagedBackendProcess,
+} from "./backend.js";
+import {
   SECURE_WEB_PREFERENCES,
   SELECT_DIRECTORY_CHANNEL,
   denyPermissionRequest,
@@ -16,6 +22,7 @@ const devServerUrl =
     ? undefined
     : normalizeLoopbackHttpOrigin(process.env.VITE_DEV_SERVER_URL, "VITE_DEV_SERVER_URL");
 const appDistDirectory = path.join(__dirname, "../dist");
+let managedBackendProcess: ManagedBackendProcess | undefined;
 
 function openExternalHttp(url: string): void {
   if (isExternalHttpNavigation(url)) {
@@ -58,7 +65,22 @@ async function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  try {
+    const backendBootstrap = resolveBackendBootstrapConfig({
+      dataRoot: app.getPath("userData"),
+    });
+    if (backendBootstrap.mode === "managed") {
+      managedBackendProcess = startManagedBackend(backendBootstrap.launch);
+      await waitForManagedBackendHealth(backendBootstrap.launch, managedBackendProcess);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    dialog.showErrorBox("Chronicle X backend startup failed", message);
+    app.quit();
+    return;
+  }
+
   ipcMain.handle(SELECT_DIRECTORY_CHANNEL, async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
     const options: OpenDialogOptions = {
@@ -89,4 +111,9 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  managedBackendProcess?.stop();
+  managedBackendProcess = undefined;
 });

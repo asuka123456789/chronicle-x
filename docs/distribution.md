@@ -45,12 +45,34 @@ The Windows technical preview launcher follows this contract by default. It also
 
 Source examples may still pass explicit repository-local paths such as `.chroniclex/chroniclex.sqlite3` when the goal is repeatable developer experimentation. Packaged releases must prefer the per-user runtime contract above.
 
+## Backend bootstrap modes
+
+Electron defaults to an **external backend** mode for the source-tree preview: the PowerShell launcher starts the local API and Electron connects to `CHRONICLEX_API_BASE_URL`.
+
+For future packaged builds, Electron also has a tested **managed backend** bootstrap contract. It is opt-in through:
+
+```text
+CHRONICLEX_DESKTOP_BACKEND_MODE=managed
+```
+
+Managed mode builds a backend launch spec from the same loopback API origin and runtime data root contract:
+
+- command: `CHRONICLEX_BACKEND_COMMAND`, defaulting to `python`;
+- working directory: `CHRONICLEX_BACKEND_CWD`, defaulting to the Electron process cwd;
+- API origin: `CHRONICLEX_API_BASE_URL`, which must be an explicit `http://` loopback origin with a port;
+- data root: `CHRONICLEX_HOME` when set, otherwise Electron `userData`;
+- logs: `<data-root>/logs/desktop-backend.out.log` and `<data-root>/logs/desktop-backend.err.log`;
+- readiness: `/health` must answer before the desktop window opens.
+
+Unknown backend modes, non-loopback API origins, missing API ports, HTTPS managed origins, and invalid readiness timeouts fail closed. Managed mode does not by itself bundle Python or create an installer; it is the startup contract that a future packaging pipeline must wire to a bundled or installed backend runtime.
+
 ## Packaged-release gates
 
 Before Chronicle X is handed to non-technical users as a packaged desktop app, the release pipeline must prove:
 
 - the Electron shell and backend runtime are installed or bundled together;
 - the local API starts on loopback only and preserves Host/CORS guardrails;
+- managed backend startup uses the documented launch spec and shuts down the child process on app quit;
 - the packaged app uses the runtime data contract above rather than the repository checkout;
 - installer/update artifacts are signed where the target platform expects it;
 - release smoke tests execute the packaged artifact, not only source-tree commands;
