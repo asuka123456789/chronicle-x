@@ -1,7 +1,8 @@
 param(
   [string]$ApiHost = "127.0.0.1",
   [int]$ApiPort = 8000,
-  [string]$DatabasePath = ".chroniclex/chroniclex.sqlite3",
+  [string]$DataRoot = "",
+  [string]$DatabasePath = "",
   [int]$ApiStartupTimeoutSeconds = 30,
   [switch]$SmokeTest,
   [switch]$DryRun
@@ -11,6 +12,47 @@ $ErrorActionPreference = "Stop"
 
 function Resolve-RepoRoot {
   return (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+}
+
+function Resolve-ConfiguredPath {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$BasePath
+  )
+
+  if ([System.IO.Path]::IsPathRooted($PathValue)) {
+    return [System.IO.Path]::GetFullPath($PathValue)
+  }
+  return [System.IO.Path]::GetFullPath((Join-Path $BasePath $PathValue))
+}
+
+function Resolve-DefaultDataRoot {
+  $configuredHome = [Environment]::GetEnvironmentVariable("CHRONICLEX_HOME")
+  if (-not [string]::IsNullOrWhiteSpace($configuredHome)) {
+    return [System.IO.Path]::GetFullPath($configuredHome)
+  }
+
+  $isWindows = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+  if ($isWindows) {
+    $localAppData = [Environment]::GetEnvironmentVariable("LOCALAPPDATA")
+    if ([string]::IsNullOrWhiteSpace($localAppData)) {
+      $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($localAppData)) {
+      return [System.IO.Path]::GetFullPath((Join-Path $localAppData "ChronicleX"))
+    }
+  }
+
+  $xdgDataHome = [Environment]::GetEnvironmentVariable("XDG_DATA_HOME")
+  if (-not [string]::IsNullOrWhiteSpace($xdgDataHome)) {
+    return [System.IO.Path]::GetFullPath((Join-Path $xdgDataHome "chroniclex"))
+  }
+
+  $home = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
+  if ([string]::IsNullOrWhiteSpace($home)) {
+    throw "Unable to resolve a user data directory. Set CHRONICLEX_HOME or pass -DataRoot."
+  }
+  return [System.IO.Path]::GetFullPath((Join-Path $home ".local/share/chroniclex"))
 }
 
 function Normalize-ApiBindHost {
@@ -197,14 +239,20 @@ if ($ApiPort -eq 0) {
 }
 $apiOriginHost = Format-LoopbackOriginHost -HostName $ApiHost
 $apiOrigin = "http://$apiOriginHost`:$ApiPort"
-$databaseFullPath = if ([System.IO.Path]::IsPathRooted($DatabasePath)) {
-  $DatabasePath
+$dataRootFullPath = if ([string]::IsNullOrWhiteSpace($DataRoot)) {
+  Resolve-DefaultDataRoot
 }
 else {
-  Join-Path $repoRoot $DatabasePath
+  Resolve-ConfiguredPath -PathValue $DataRoot -BasePath $repoRoot
+}
+$databaseFullPath = if ([string]::IsNullOrWhiteSpace($DatabasePath)) {
+  Join-Path $dataRootFullPath "chroniclex.sqlite3"
+}
+else {
+  Resolve-ConfiguredPath -PathValue $DatabasePath -BasePath $repoRoot
 }
 $databaseDirectory = Split-Path -Parent $databaseFullPath
-$logDirectory = Join-Path $repoRoot ".chroniclex/logs"
+$logDirectory = Join-Path $dataRootFullPath "logs"
 $apiStdoutLog = Join-Path $logDirectory "desktop-preview-api.out.log"
 $apiStderrLog = Join-Path $logDirectory "desktop-preview-api.err.log"
 
@@ -221,6 +269,7 @@ $frontendCommandLine = "npm run electron:dev"
 
 Write-Host "Chronicle X desktop technical preview"
 Write-Host "Repository: $repoRoot"
+Write-Host "Data root: $dataRootFullPath"
 Write-Host "API origin: $apiOrigin"
 Write-Host "Database: $databaseFullPath"
 Write-Host "Backend command: python $($backendArgs -join ' ')"
@@ -257,6 +306,7 @@ if (-not (Test-Path -LiteralPath $logDirectory)) {
 }
 
 $previousEnv = @{
+  CHRONICLEX_HOME = $env:CHRONICLEX_HOME
   CHRONICLEX_DB = $env:CHRONICLEX_DB
   CHRONICLEX_API_BIND_HOST = $env:CHRONICLEX_API_BIND_HOST
   CHRONICLEX_API_BASE_URL = $env:CHRONICLEX_API_BASE_URL
@@ -267,6 +317,7 @@ $startedApi = $false
 $scriptExitCode = 0
 
 try {
+  Set-EnvValue -Name "CHRONICLEX_HOME" -Value $dataRootFullPath
   Set-EnvValue -Name "CHRONICLEX_DB" -Value $databaseFullPath
   Set-EnvValue -Name "CHRONICLEX_API_BIND_HOST" -Value $apiBindHost
   Set-EnvValue -Name "CHRONICLEX_API_BASE_URL" -Value $apiOrigin

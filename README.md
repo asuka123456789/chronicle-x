@@ -96,7 +96,7 @@ For a single-command Windows technical preview after backend/frontend dependenci
 .\scripts\start-desktop-preview.ps1
 ```
 
-The preview launcher starts `chroniclex serve-api` on a loopback host if a healthy API is not already running, points Electron at that local API, writes backend logs under `.chroniclex/logs/`, and stops the API process it started when the preview exits. Use `-DryRun` to verify the planned commands without starting processes, or `-SmokeTest -ApiPort 0` to start only the API on a temporary loopback port, wait for `/health`, and clean it up without opening Electron.
+The preview launcher starts `chroniclex serve-api` on a loopback host if a healthy API is not already running, points Electron at that local API, stores the default database/logs under the per-user Chronicle X data root, and stops the API process it started when the preview exits. On Windows the default data root is `%LOCALAPPDATA%\ChronicleX`; override it with `-DataRoot` or `CHRONICLEX_HOME`, or pass `-DatabasePath` for an explicit SQLite file. Use `-DryRun` to verify the planned commands without starting processes, or `-SmokeTest -ApiPort 0` to start only the API on a temporary loopback port, wait for `/health`, and clean it up without opening Electron.
 
 ### Distribution status
 
@@ -106,7 +106,7 @@ Before handing Chronicle X to non-technical users as a double-click desktop app,
 
 - packages the Electron shell and Python backend together, or clearly installs/locates the backend runtime;
 - starts/stops the local API on loopback without widening Host/CORS boundaries;
-- stores the SQLite database and scan state in predictable per-user application data directories;
+- stores the SQLite database, logs, and scan state in the documented per-user application data contract;
 - smoke-tests the actual packaged artifact rather than only source builds;
 - signs installer/update artifacts where the target platform expects it.
 
@@ -199,6 +199,7 @@ benchmarks/                 Repeatable performance harnesses
 
 - [`docs/architecture.md`](docs/architecture.md) — system boundaries, event-first architecture, API and desktop structure.
 - [`docs/collectors.md`](docs/collectors.md) — built-in collectors, plugin lifecycle, trust diagnostics, and authoring contract.
+- [`docs/distribution.md`](docs/distribution.md) — source preview, runtime data directories, and packaged-release gates.
 - [`docs/privacy-security.md`](docs/privacy-security.md) — privacy defaults, security risks, and engineering controls.
 - [`docs/examples.md`](docs/examples.md) — CLI/API examples for collection, search, reports, documents, and photos.
 - [`docs/roadmap.md`](docs/roadmap.md) — delivered foundation, hardening work, and next product problems.

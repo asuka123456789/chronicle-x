@@ -55,6 +55,8 @@ $env:CHRONICLEX_DB = "$PWD\.chroniclex\chroniclex.sqlite3"
 python -m chroniclex.cli serve-api --port 8000
 ```
 
+If `CHRONICLEX_DB` is unset, Chronicle X uses `CHRONICLEX_HOME` or the platform per-user data directory described in [`docs/distribution.md`](distribution.md).
+
 For hot-reload development, use the same explicit loopback bind host:
 
 ```powershell
@@ -73,11 +75,13 @@ On Windows, after installing the backend and frontend dependencies from the READ
 
 The launcher is a source-tree technical preview, not an installer. It starts the local API on
 loopback if needed, sets `CHRONICLEX_API_BASE_URL` for the Electron shell, keeps backend stdout and
-stderr under `.chroniclex/logs/`, and cleans up only the API process it started. Use
+stderr under the Chronicle X per-user data root, and cleans up only the API process it started. Use
 `.\scripts\start-desktop-preview.ps1 -DryRun` to inspect the exact commands and paths without
 starting the API or Electron. Use
 `.\scripts\start-desktop-preview.ps1 -SmokeTest -ApiPort 0` to start only the API on a temporary
 loopback port, wait for `/health`, and clean it up without opening Electron.
+Pass `-DataRoot <path>` to override the preview data root without changing global environment
+variables.
 
 Then query:
 

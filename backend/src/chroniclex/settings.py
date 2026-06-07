@@ -19,6 +19,7 @@ from chroniclex.local_api_security import (
     normalize_allowed_origins,
     normalize_api_bind_host,
 )
+from chroniclex.runtime_paths import default_database_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,9 +59,7 @@ class Settings:
 
     @classmethod
     def from_environment(cls) -> Settings:
-        database_path = Path(
-            os.environ.get("CHRONICLEX_DB", ".chroniclex/chroniclex.sqlite3")
-        )
+        database_path = default_database_path()
         return cls(
             database_path=database_path,
             api_bind_host=os.environ.get(

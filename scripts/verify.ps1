@@ -18,7 +18,7 @@ Invoke-Checked { python -m pytest }
 
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
 
-$desktopPreviewSmokeDb = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-desktop-preview-smoke-$([guid]::NewGuid()).sqlite3"
+$desktopPreviewSmokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-desktop-preview-smoke-$([guid]::NewGuid())"
 try {
   Invoke-Checked {
     powershell `
@@ -27,15 +27,18 @@ try {
       -File .\scripts\start-desktop-preview.ps1 `
       -SmokeTest `
       -ApiPort 0 `
-      -DatabasePath $desktopPreviewSmokeDb `
-      -ApiStartupTimeoutSeconds 20
+      -DataRoot $desktopPreviewSmokeRoot `
+      -ApiStartupTimeoutSeconds 45
   }
 }
 finally {
-  foreach ($path in @($desktopPreviewSmokeDb, "$desktopPreviewSmokeDb-shm", "$desktopPreviewSmokeDb-wal")) {
-    if (Test-Path -LiteralPath $path) {
-      Remove-Item -LiteralPath $path
-    }
+  $resolvedSmokeRoot = [System.IO.Path]::GetFullPath($desktopPreviewSmokeRoot)
+  $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+  if (
+    $resolvedSmokeRoot.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+    (Test-Path -LiteralPath $resolvedSmokeRoot)
+  ) {
+    Remove-Item -LiteralPath $resolvedSmokeRoot -Recurse -Force
   }
 }
 

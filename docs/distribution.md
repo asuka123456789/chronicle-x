@@ -1,0 +1,71 @@
+# Distribution and runtime data contract
+
+Chronicle X is currently a source-tree technical preview, not a packaged consumer installer. This document records the runtime contracts that must stay stable as the project moves from source preview to signed desktop releases.
+
+## Current distribution status
+
+The current verified path is:
+
+1. install backend and frontend dependencies from the repository;
+2. run `scripts/start-desktop-preview.ps1`;
+3. the launcher starts a loopback-only API when needed;
+4. Electron connects to that local API;
+5. `scripts/verify.ps1` proves the launcher command path with `-DryRun` and proves backend startup with `-SmokeTest -ApiPort 0`.
+
+This is suitable for technical testers who can work from a repository checkout. It is not yet a double-click installer, signed release, auto-updating app, or bundled Python backend runtime.
+
+## Runtime data locations
+
+Runtime state must not implicitly depend on the repository checkout. The default data contract is:
+
+1. `CHRONICLEX_DB` wins when set and points to the exact SQLite database file.
+2. Otherwise `CHRONICLEX_HOME` wins when set and acts as the Chronicle X runtime data root.
+3. Otherwise Chronicle X uses a per-user platform data directory:
+   - Windows: `%LOCALAPPDATA%\ChronicleX`
+   - macOS: `~/Library/Application Support/ChronicleX`
+   - Linux/Unix: `$XDG_DATA_HOME/chroniclex`, or `~/.local/share/chroniclex` when `XDG_DATA_HOME` is unset
+
+The default database file is:
+
+```text
+<data-root>/chroniclex.sqlite3
+```
+
+The default log directory is:
+
+```text
+<data-root>/logs/
+```
+
+The Windows technical preview launcher follows this contract by default. It also accepts:
+
+- `-DataRoot <path>` to choose a runtime data root for the preview;
+- `-DatabasePath <path>` to choose an explicit SQLite file;
+- `-SmokeTest -ApiPort 0` to start only the API on an ephemeral loopback port and clean it up.
+
+Source examples may still pass explicit repository-local paths such as `.chroniclex/chroniclex.sqlite3` when the goal is repeatable developer experimentation. Packaged releases must prefer the per-user runtime contract above.
+
+## Packaged-release gates
+
+Before Chronicle X is handed to non-technical users as a packaged desktop app, the release pipeline must prove:
+
+- the Electron shell and backend runtime are installed or bundled together;
+- the local API starts on loopback only and preserves Host/CORS guardrails;
+- the packaged app uses the runtime data contract above rather than the repository checkout;
+- installer/update artifacts are signed where the target platform expects it;
+- release smoke tests execute the packaged artifact, not only source-tree commands;
+- logs do not expose document preview bodies, raw image bytes, plugin provenance keys, or unrelated parent-process environment secrets;
+- uninstall/update behavior does not silently delete user databases without an explicit migration/retention policy.
+
+## Non-goals for the current technical preview
+
+The current source-tree launcher deliberately does not claim:
+
+- OS-level collector sandboxing;
+- external publisher identity verification;
+- signed installer integrity;
+- bundled Python runtime availability;
+- automatic updates;
+- consumer-grade uninstall/migration behavior.
+
+Those boundaries must remain visible in README and roadmap language until the corresponding packaged artifacts and tests exist.

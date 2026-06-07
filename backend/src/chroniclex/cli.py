@@ -45,6 +45,10 @@ from chroniclex.persistence import (
 from chroniclex.search import SemanticSearchConfig, SemanticVectorIndex
 from chroniclex.settings import Settings
 
+DATABASE_PATH_HELP = (
+    "SQLite database path; defaults to CHRONICLEX_DB, then CHRONICLEX_HOME, "
+    "then the platform user data directory"
+)
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -69,7 +73,7 @@ def main() -> None:
     serve_api.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
 
     collectors = subcommands.add_parser(
@@ -253,7 +257,7 @@ def main() -> None:
     detect_chapters.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
     detect_chapters.add_argument("--occurred-after", default=None)
     detect_chapters.add_argument("--occurred-before", default=None)
@@ -277,7 +281,7 @@ def main() -> None:
     detect_project_dormancy.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
     detect_project_dormancy.add_argument("--occurred-after", default=None)
     detect_project_dormancy.add_argument("--occurred-before", default=None)
@@ -302,7 +306,7 @@ def main() -> None:
     semantic_search.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
     semantic_search.add_argument("--occurred-after", default=None)
     semantic_search.add_argument("--occurred-before", default=None)
@@ -323,7 +327,7 @@ def main() -> None:
     semantic_index_health.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
     semantic_index_health.add_argument("--occurred-after", default=None)
     semantic_index_health.add_argument("--occurred-before", default=None)
@@ -342,7 +346,7 @@ def main() -> None:
     semantic_index_rebuild.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
     semantic_index_rebuild.add_argument("--occurred-after", default=None)
     semantic_index_rebuild.add_argument("--occurred-before", default=None)
@@ -361,7 +365,7 @@ def main() -> None:
     generate_report.add_argument(
         "--database",
         default=None,
-        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+        help=DATABASE_PATH_HELP,
     )
     generate_report.add_argument("--title", default=None)
     generate_report.add_argument("--occurred-after", default=None)
