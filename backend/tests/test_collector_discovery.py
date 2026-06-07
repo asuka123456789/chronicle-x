@@ -6,6 +6,7 @@ import json
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 from chroniclex import cli as cli_module
@@ -85,9 +86,19 @@ def test_collector_discovery_lists_untrusted_plugins_without_importing(
     assert plugin_entry.loaded is False
     assert plugin_entry.trusted is False
     assert plugin_entry.load_error == "not trusted"
+    _assert_plugin_runtime_capability_matrix(plugin_entry)
     assert module_path.stem not in sys.modules
     with pytest.raises(KeyError):
         registry_build.registry.get("journal_plugin")
+
+
+def test_builtin_collector_catalog_exposes_runtime_capability_matrix() -> None:
+    registry_build = build_collector_registry()
+
+    filesystem_entry = _catalog_entry(registry_build.catalog, "filesystem")
+
+    _assert_builtin_runtime_capability_matrix(filesystem_entry)
+    assert filesystem_entry.supports_current_platform is True
 
 
 def test_collector_discovery_loads_only_trusted_enabled_plugins(
@@ -139,6 +150,7 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
     assert trusted_entry.runtime_policy == (
         "explicit_roots_and_signed_package_files_no_network_no_subprocess"
     )
+    _assert_plugin_runtime_capability_matrix(trusted_entry)
     assert trusted_entry.provenance_scope == "package_file_sha256"
     assert trusted_entry.package_file_count == 1
     _assert_sha256_hex(trusted_entry.package_manifest_sha256)
@@ -146,6 +158,7 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
     assert result.events[0].source.collector == "journal_plugin"
     assert disabled_entry.loaded is False
     assert disabled_entry.enabled is False
+    _assert_plugin_runtime_capability_matrix(disabled_entry)
     with pytest.raises(KeyError):
         disabled_build.registry.get("journal_plugin")
 
@@ -210,6 +223,7 @@ def test_collector_discovery_exposes_signed_publisher_distribution_provenance(
     assert trusted_entry.publisher_identity_verified is False
     assert trusted_entry.external_registry_verified is False
     assert trusted_entry.external_verification == "none"
+    _assert_plugin_runtime_capability_matrix(trusted_entry)
     assert (
         trusted_entry.distribution_verification_source
         == "chroniclex_plugin_sidecar_hmac"
@@ -528,6 +542,7 @@ def test_api_catalog_previews_and_runs_trusted_plugin_collectors(
     assert plugin_entry["runtime_policy"] == (
         "explicit_roots_and_signed_package_files_no_network_no_subprocess"
     )
+    _assert_plugin_runtime_capability_payload(plugin_entry)
     assert plugin_entry["provenance_scope"] == "package_file_sha256"
     assert plugin_entry["package_file_count"] == 1
     _assert_sha256_hex(plugin_entry["package_manifest_sha256"])
@@ -586,11 +601,118 @@ def test_cli_lists_and_runs_trusted_plugin_collectors(
     assert listed_plugin["runtime_policy"] == (
         "explicit_roots_and_signed_package_files_no_network_no_subprocess"
     )
+    _assert_plugin_runtime_capability_payload(listed_plugin)
     assert listed_plugin["provenance_scope"] == "package_file_sha256"
     assert listed_plugin["package_file_count"] == 1
     _assert_sha256_hex(listed_plugin["package_manifest_sha256"])
     assert collected["collector"] == "journal_plugin"
     assert collected["events"][0]["source"]["collector"] == "journal_plugin"
+
+
+def _assert_plugin_runtime_capability_matrix(entry: Any) -> None:
+    assert entry.sandboxed is False
+    assert entry.isolation_boundary == "separate_python_process_with_runtime_policy_guards"
+    assert entry.host_access == "same_user_same_os_privileges_python_runtime_guards"
+    assert entry.runtime_policy == (
+        "explicit_roots_and_signed_package_files_no_network_no_subprocess"
+    )
+    assert entry.allowed_path_scopes == (
+        "explicit_collection_roots",
+        "signed_plugin_package_files",
+    )
+    assert entry.denied_operations == (
+        "out_of_scope_common_filesystem",
+        "dir_fd_filesystem_access",
+        "socket_creation",
+        "subprocess_launch",
+    )
+    assert entry.filesystem_read_boundary == (
+        "common_python_file_apis_limited_to_explicit_roots_and_signed_package_files"
+    )
+    assert entry.network_boundary == "common_socket_creation_denied_during_collect"
+    assert entry.subprocess_boundary == (
+        "common_subprocess_launch_apis_denied_during_collect"
+    )
+    assert entry.import_boundary == (
+        "main_process_avoids_plugin_import_child_revalidates_before_import"
+    )
+    assert entry.integrity_boundary == (
+        "signed_sidecar_entry_module_package_files_and_distribution_metadata_when_available"
+    )
+    assert entry.identity_boundary == (
+        "local_hmac_sidecar_statement_not_external_publisher_or_registry_trust"
+    )
+    assert entry.bypass_resistance == (
+        "python_runtime_guards_only_not_os_or_native_code_confinement"
+    )
+    assert "same_os_user_privileges" in entry.residual_risks
+    assert "native_extension_or_lower_level_os_api_bypass" in entry.residual_risks
+    assert (
+        "spawn_with_os_or_container_filesystem_capabilities_limited_to_explicit_roots_and_signed_package_files"
+        in entry.sandbox_upgrade_requirements
+    )
+    assert (
+        "add_external_publisher_or_registry_trust_before_claiming_publisher_identity_verification"
+        in entry.sandbox_upgrade_requirements
+    )
+
+
+def _assert_plugin_runtime_capability_payload(payload: dict[str, Any]) -> None:
+    assert payload["sandboxed"] is False
+    assert payload["isolation_boundary"] == (
+        "separate_python_process_with_runtime_policy_guards"
+    )
+    assert payload["host_access"] == "same_user_same_os_privileges_python_runtime_guards"
+    assert payload["runtime_policy"] == (
+        "explicit_roots_and_signed_package_files_no_network_no_subprocess"
+    )
+    assert payload["allowed_path_scopes"] == [
+        "explicit_collection_roots",
+        "signed_plugin_package_files",
+    ]
+    assert payload["denied_operations"] == [
+        "out_of_scope_common_filesystem",
+        "dir_fd_filesystem_access",
+        "socket_creation",
+        "subprocess_launch",
+    ]
+    assert payload["filesystem_read_boundary"] == (
+        "common_python_file_apis_limited_to_explicit_roots_and_signed_package_files"
+    )
+    assert payload["network_boundary"] == "common_socket_creation_denied_during_collect"
+    assert payload["subprocess_boundary"] == (
+        "common_subprocess_launch_apis_denied_during_collect"
+    )
+    assert payload["identity_boundary"] == (
+        "local_hmac_sidecar_statement_not_external_publisher_or_registry_trust"
+    )
+    assert payload["bypass_resistance"] == (
+        "python_runtime_guards_only_not_os_or_native_code_confinement"
+    )
+    assert "same_os_user_privileges" in payload["residual_risks"]
+    assert "native_extension_or_lower_level_os_api_bypass" in payload["residual_risks"]
+    assert (
+        "spawn_with_os_or_container_filesystem_capabilities_limited_to_explicit_roots_and_signed_package_files"
+        in payload["sandbox_upgrade_requirements"]
+    )
+
+
+def _assert_builtin_runtime_capability_matrix(entry: Any) -> None:
+    assert entry.origin == "builtin"
+    assert entry.sandboxed is False
+    assert entry.runtime_policy == "collector_contract_only"
+    assert entry.isolation_boundary == "same_python_process"
+    assert entry.host_access == "same_user_same_filesystem_same_network"
+    assert entry.allowed_path_scopes == ()
+    assert entry.denied_operations == ()
+    assert entry.filesystem_read_boundary == "collector_contract_metadata_only_by_default"
+    assert entry.network_boundary == "same_process_network_available_if_collector_uses_it"
+    assert entry.subprocess_boundary == (
+        "same_process_subprocess_available_if_collector_uses_it"
+    )
+    assert entry.import_boundary == "built_in_code_imported_with_backend"
+    assert entry.bypass_resistance == "none_beyond_application_contracts"
+    assert "built_in_collectors_share_backend_process_privileges" in entry.residual_risks
 
 
 def test_trusted_dotted_plugin_build_does_not_import_parent_package(

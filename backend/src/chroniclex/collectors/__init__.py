@@ -48,6 +48,7 @@ from chroniclex.collectors.photo_exif import (
 from chroniclex.collectors.runtime_policy import (
     BUILTIN_COLLECTOR_RUNTIME_POLICY,
     PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+    CollectorRuntimeCapabilityProfile,
     CollectorRuntimePolicy,
 )
 
@@ -69,6 +70,7 @@ __all__ = [
     "CollectorRegistration",
     "CollectorRegistry",
     "CollectorRegistryBuild",
+    "CollectorRuntimeCapabilityProfile",
     "CollectorRuntimePolicy",
     "DevelopmentSourceCollector",
     "DocumentCollector",

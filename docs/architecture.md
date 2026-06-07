@@ -139,7 +139,9 @@ metadata, capabilities, safety notes, provenance status, execution model, `sandb
 isolation boundary, host-access summary, runtime-policy summary, provenance scope, signed
 package-file count, publisher/distribution provenance diagnostics, negative external-trust flags,
 aggregate package-manifest SHA-256 fingerprint, and signed distribution metadata SHA-256 when
-available.
+available. Runtime-policy diagnostics include the full capability matrix: allowed path scopes,
+denied operations, filesystem/network/subprocess/import/integrity/identity boundaries, bypass
+resistance, residual risks, and sandbox upgrade requirements.
 `isolated_subprocess` means process-failure isolation and main-process import avoidance, not an OS
 sandbox. The child still has the same OS user privileges, but during plugin `collect()` the current
 Python runtime policy guards common file APIs to explicit collection roots plus the signed plugin
@@ -154,7 +156,9 @@ OS/container capability confinement.
 Runtime policy names, catalog fields, and enforcement entry points live behind
 `CollectorRuntimePolicy` in `chroniclex.collectors.runtime_policy`. Discovery and isolated execution
 derive from the same policy object so future OS/container sandbox work can replace the enforcement
-backend without letting CLI/API/UI diagnostics drift from the actual boundary.
+backend without letting CLI/API/UI diagnostics drift from the actual boundary. The matrix is
+descriptive, not aspirational: a future sandbox backend must replace the residual risks with tested
+OS/container enforcement evidence instead of merely renaming fields or setting `sandboxed: true`.
 
 Collectors may also receive a `progress_sink` through `CollectionContext`. Progress events are intentionally coarse and metadata-only: collector name, stage, visited count, event count, and current path. They are suitable for local UI transparency without requiring collectors to expose file contents or unstable internal traversal details.
 

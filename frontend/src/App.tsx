@@ -51,6 +51,11 @@ type ScanState =
   | "cancelled";
 
 const terminalScanStates = new Set<ScanJob["status"]>(["succeeded", "failed", "cancelled"]);
+
+const formatPolicyList = (items: string[]) => (items.length > 0 ? items.join(", ") : "none");
+
+const formatVerification = (verified: boolean) => (verified ? "yes" : "no");
+
 export function App() {
   const client = useMemo(() => new ChronicleApiClient(), []);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -523,31 +528,77 @@ export function App() {
                       {collector.package_version ? `@${collector.package_version}` : ""}
                     </p>
                   ) : null}
-                  {collector.origin === "plugin" ? (
-                    <div className="mt-2 space-y-1 text-xs text-slate-400">
+                  <div className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs text-slate-400">
+                    <p className="font-semibold text-slate-300">Runtime boundary</p>
+                    <p>
+                      Execution: {collector.execution_model}; OS/container sandbox:{" "}
+                      {collector.sandboxed ? "yes" : "no"}.
+                    </p>
+                    <p>
+                      Boundary: {collector.isolation_boundary}; host access:{" "}
+                      {collector.host_access}.
+                    </p>
+                    <p>Runtime policy: {collector.runtime_policy}.</p>
+                    <p>Filesystem: {collector.filesystem_read_boundary}.</p>
+                    <p>
+                      Network: {collector.network_boundary}; subprocess:{" "}
+                      {collector.subprocess_boundary}.
+                    </p>
+                    <p>Imports: {collector.import_boundary}.</p>
+                    <p>Integrity: {collector.integrity_boundary}.</p>
+                    <p>Identity: {collector.identity_boundary}.</p>
+                    <p>Path scopes: {formatPolicyList(collector.allowed_path_scopes)}.</p>
+                    <p>Denied operations: {formatPolicyList(collector.denied_operations)}.</p>
+                    <p>Bypass resistance: {collector.bypass_resistance}.</p>
+                    {collector.residual_risks.length > 0 ? (
+                      <p>Residual risks: {formatPolicyList(collector.residual_risks)}.</p>
+                    ) : null}
+                    {collector.sandbox_upgrade_requirements.length > 0 ? (
                       <p>
-                        Execution: {collector.execution_model}; sandboxed:{" "}
-                        {collector.sandboxed ? "yes" : "no"}.
+                        Sandbox upgrade requirements:{" "}
+                        {formatPolicyList(collector.sandbox_upgrade_requirements)}.
                       </p>
-                      <p>
-                        Boundary: {collector.isolation_boundary}; host access:{" "}
-                        {collector.host_access}.
-                      </p>
-                      <p>Runtime policy: {collector.runtime_policy}.</p>
-                      {collector.provenance_scope ? (
-                        <p>Provenance scope: {collector.provenance_scope}.</p>
-                      ) : null}
-                      {collector.package_file_count !== null ? (
-                        <p>Signed package files: {collector.package_file_count}.</p>
-                      ) : null}
-                      {collector.package_manifest_sha256 ? (
-                        <p className="break-all">
-                          Package manifest SHA-256:{" "}
-                          {collector.package_manifest_sha256}.
+                    ) : null}
+                    {collector.origin === "plugin" ? (
+                      <div className="space-y-1 border-t border-white/10 pt-2">
+                        <p className="font-semibold text-slate-300">Plugin provenance</p>
+                        {collector.provenance_scope ? (
+                          <p>Provenance scope: {collector.provenance_scope}.</p>
+                        ) : null}
+                        <p>
+                          Publisher sidecar HMAC:{" "}
+                          {formatVerification(collector.publisher_statement_hmac_verified)};
+                          external publisher identity:{" "}
+                          {formatVerification(collector.publisher_identity_verified)};
+                          registry verification:{" "}
+                          {formatVerification(collector.external_registry_verified)}.
                         </p>
-                      ) : null}
-                    </div>
-                  ) : null}
+                        {collector.publisher_id ? (
+                          <p>
+                            Publisher: {collector.publisher_name ?? collector.publisher_id} (
+                            {collector.publisher_id}).
+                          </p>
+                        ) : null}
+                        {collector.distribution_name ? (
+                          <p>
+                            Distribution: {collector.distribution_name}
+                            {collector.distribution_version
+                              ? `@${collector.distribution_version}`
+                              : ""}
+                            ; trust scope: {collector.distribution_trust_scope ?? "none"}.
+                          </p>
+                        ) : null}
+                        {collector.package_file_count !== null ? (
+                          <p>Signed package files: {collector.package_file_count}.</p>
+                        ) : null}
+                        {collector.package_manifest_sha256 ? (
+                          <p className="break-all">
+                            Package manifest SHA-256: {collector.package_manifest_sha256}.
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {collector.capabilities.map((capability) => (
                       <span

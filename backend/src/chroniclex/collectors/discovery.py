@@ -41,16 +41,11 @@ from chroniclex.collectors.provenance import (
 from chroniclex.collectors.runtime_policy import (
     BUILTIN_COLLECTOR_RUNTIME_POLICY,
     PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+    CollectorRuntimePolicy,
 )
 
 DEFAULT_COLLECTOR_ENTRY_POINT_GROUP = "chroniclex.collectors"
-BUILTIN_ISOLATION_BOUNDARY = BUILTIN_COLLECTOR_RUNTIME_POLICY.isolation_boundary
-BUILTIN_RUNTIME_POLICY = BUILTIN_COLLECTOR_RUNTIME_POLICY.name
-HOST_ACCESS = BUILTIN_COLLECTOR_RUNTIME_POLICY.host_access
-PLUGIN_HOST_ACCESS = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.host_access
 PLUGIN_EXECUTION_MODEL = "isolated_subprocess"
-PLUGIN_ISOLATION_BOUNDARY = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.isolation_boundary
-PLUGIN_RUNTIME_POLICY = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name
 PLUGIN_PROVENANCE_SCOPE = "package_file_sha256"
 
 
@@ -107,10 +102,31 @@ class CollectorCatalogEntry:
     package_manifest_sha256: str | None = None
     signature_algorithm: str | None = None
     execution_model: str = "in_process"
-    sandboxed: bool = False
-    isolation_boundary: str = BUILTIN_ISOLATION_BOUNDARY
-    host_access: str = HOST_ACCESS
-    runtime_policy: str = BUILTIN_RUNTIME_POLICY
+    sandboxed: bool = BUILTIN_COLLECTOR_RUNTIME_POLICY.sandboxed
+    isolation_boundary: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.isolation_boundary
+    host_access: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.host_access
+    runtime_policy: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.name
+    allowed_path_scopes: tuple[str, ...] = BUILTIN_COLLECTOR_RUNTIME_POLICY.allowed_path_scopes
+    denied_operations: tuple[str, ...] = BUILTIN_COLLECTOR_RUNTIME_POLICY.denied_operations
+    filesystem_read_boundary: str = (
+        BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.filesystem_read_boundary
+    )
+    network_boundary: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.network_boundary
+    subprocess_boundary: str = (
+        BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.subprocess_boundary
+    )
+    import_boundary: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.import_boundary
+    integrity_boundary: str = (
+        BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.integrity_boundary
+    )
+    identity_boundary: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.identity_boundary
+    bypass_resistance: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.bypass_resistance
+    residual_risks: tuple[str, ...] = (
+        BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.residual_risks
+    )
+    sandbox_upgrade_requirements: tuple[str, ...] = (
+        BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.sandbox_upgrade_requirements
+    )
     provenance_scope: str | None = None
     publisher_provenance_verified: bool = False
     publisher_statement_hmac_verified: bool = False
@@ -168,6 +184,17 @@ class CollectorCatalogEntry:
             "isolation_boundary": self.isolation_boundary,
             "host_access": self.host_access,
             "runtime_policy": self.runtime_policy,
+            "allowed_path_scopes": list(self.allowed_path_scopes),
+            "denied_operations": list(self.denied_operations),
+            "filesystem_read_boundary": self.filesystem_read_boundary,
+            "network_boundary": self.network_boundary,
+            "subprocess_boundary": self.subprocess_boundary,
+            "import_boundary": self.import_boundary,
+            "integrity_boundary": self.integrity_boundary,
+            "identity_boundary": self.identity_boundary,
+            "bypass_resistance": self.bypass_resistance,
+            "residual_risks": list(self.residual_risks),
+            "sandbox_upgrade_requirements": list(self.sandbox_upgrade_requirements),
             "provenance_scope": self.provenance_scope,
             "publisher_provenance_verified": self.publisher_provenance_verified,
             "publisher_statement_hmac_verified": self.publisher_statement_hmac_verified,
@@ -261,6 +288,31 @@ def _optional_catalog_str(value: object) -> str | None:
     return str(value)
 
 
+def _runtime_policy_catalog_entry_fields(
+    policy: CollectorRuntimePolicy,
+) -> dict[str, Any]:
+    """Return dataclass-ready catalog fields for a runtime policy contract."""
+
+    profile = policy.capability_profile
+    return {
+        "runtime_policy": policy.name,
+        "isolation_boundary": policy.isolation_boundary,
+        "host_access": policy.host_access,
+        "sandboxed": policy.sandboxed,
+        "allowed_path_scopes": policy.allowed_path_scopes,
+        "denied_operations": policy.denied_operations,
+        "filesystem_read_boundary": profile.filesystem_read_boundary,
+        "network_boundary": profile.network_boundary,
+        "subprocess_boundary": profile.subprocess_boundary,
+        "import_boundary": profile.import_boundary,
+        "integrity_boundary": profile.integrity_boundary,
+        "identity_boundary": profile.identity_boundary,
+        "bypass_resistance": profile.bypass_resistance,
+        "residual_risks": profile.residual_risks,
+        "sandbox_upgrade_requirements": profile.sandbox_upgrade_requirements,
+    }
+
+
 def _builtin_collectors() -> tuple[Collector, ...]:
     return (
         FileSystemCollector(),
@@ -313,9 +365,7 @@ def _catalog_entry_for_plugin(
         entry_point_value=entry_point.value,
         load_error=None if not enabled else ("not trusted" if not trusted else None),
         execution_model=PLUGIN_EXECUTION_MODEL,
-        isolation_boundary=PLUGIN_ISOLATION_BOUNDARY,
-        host_access=PLUGIN_HOST_ACCESS,
-        runtime_policy=PLUGIN_RUNTIME_POLICY,
+        **_runtime_policy_catalog_entry_fields(PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY),
         provenance_scope=PLUGIN_PROVENANCE_SCOPE,
     )
     if not enabled or not trusted:
@@ -373,9 +423,7 @@ def _catalog_entry_for_plugin(
             ),
             signature_algorithm=str(provenance_catalog["signature_algorithm"]),
             execution_model=PLUGIN_EXECUTION_MODEL,
-            isolation_boundary=PLUGIN_ISOLATION_BOUNDARY,
-            host_access=PLUGIN_HOST_ACCESS,
-            runtime_policy=PLUGIN_RUNTIME_POLICY,
+            runtime_policy_contract=PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
             provenance_scope=str(provenance_catalog["provenance_scope"]),
             publisher_provenance_verified=bool(
                 provenance_catalog["publisher_provenance_verified"]
@@ -478,10 +526,7 @@ def _catalog_entry_from_collector(
     package_manifest_sha256: str | None = None,
     signature_algorithm: str | None = None,
     execution_model: str = "in_process",
-    sandboxed: bool = False,
-    isolation_boundary: str = BUILTIN_ISOLATION_BOUNDARY,
-    host_access: str = HOST_ACCESS,
-    runtime_policy: str = BUILTIN_RUNTIME_POLICY,
+    runtime_policy_contract: CollectorRuntimePolicy = BUILTIN_COLLECTOR_RUNTIME_POLICY,
     provenance_scope: str | None = None,
     publisher_provenance_verified: bool = False,
     publisher_statement_hmac_verified: bool = False,
@@ -526,10 +571,7 @@ def _catalog_entry_from_collector(
         package_manifest_sha256=package_manifest_sha256,
         signature_algorithm=signature_algorithm,
         execution_model=execution_model,
-        sandboxed=sandboxed,
-        isolation_boundary=isolation_boundary,
-        host_access=host_access,
-        runtime_policy=runtime_policy,
+        **_runtime_policy_catalog_entry_fields(runtime_policy_contract),
         provenance_scope=provenance_scope,
         publisher_provenance_verified=publisher_provenance_verified,
         publisher_statement_hmac_verified=publisher_statement_hmac_verified,

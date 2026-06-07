@@ -32,7 +32,7 @@ flowchart LR
 | Event model | Versioned immutable payloads, evidence tracking, confidence scoring, legacy v0 read adapters, and fail-closed future-version handling. |
 | Collectors | Filesystem metadata, development-source detection, copy-before-read browser history, bounded document previews, photo metadata/EXIF, plus trusted entry-point plugin discovery. |
 | Privacy controls | Metadata-only defaults, explicit roots, browser profile approval, document preview byte limits/redaction, GPS opt-in, warning/body separation, and cooperative cancellation. |
-| Plugin boundary | Entry-point discovery without import, signed `.chroniclex-plugin.json` sidecars, package-file SHA-256 manifests, schema v3 local publisher/distribution statements, installed distribution metadata fingerprints, isolated subprocess execution, child-side revalidation, and Python runtime guards. |
+| Plugin boundary | Entry-point discovery without import, signed `.chroniclex-plugin.json` sidecars, package-file SHA-256 manifests, schema v3 local publisher/distribution statements, installed distribution metadata fingerprints, isolated subprocess execution, child-side revalidation, Python runtime guards, and a catalog-visible runtime capability matrix. |
 | Derived intelligence | Deterministic life chapters, project dormancy signals, yearly timeline analytics, local semantic search with rebuildable vector rows, and citation-backed Markdown reports. |
 | Persistence/API | SQLAlchemy persistence, normalized graph/entity indexes, repository-backed FastAPI endpoints, loopback Host/CORS guardrails, and explicit health/rebuild surfaces for derived indexes. |
 | Desktop shell | React + TypeScript + Electron + Tailwind app with native directory selection, scan progress, cancellation, evidence inspection, graph browsing, analytics, semantic search, reports, browser profile approval, CSP, and tested renderer-isolation invariants. |
@@ -137,6 +137,7 @@ Important boundary statement:
 - The HMAC key is a local symmetric approval mechanism, not a protected publisher identity boundary.
 - Schema v3 publisher/distribution fields and distribution metadata fingerprints are local sidecar statements, not external CA, package-registry, or transparency-log attestations.
 - Catalog fields deliberately expose `sandboxed: false`, same-user host access, package-manifest fingerprints, publisher/distribution diagnostics, `publisher_identity_verified: false`, `external_registry_verified: false`, and `external_verification: "none"` so the UI cannot overstate trust.
+- The collector catalog also exposes the runtime capability matrix: allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity boundaries, bypass resistance, residual risks, and sandbox upgrade requirements. These fields document the current boundary; they do **not** claim OS/container enforcement.
 
 ## Developer verification
 

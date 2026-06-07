@@ -172,7 +172,18 @@ The catalog deliberately exposes `execution_model: "isolated_subprocess"`, `sand
 `isolation_boundary: "separate_python_process_with_runtime_policy_guards"`,
 `host_access: "same_user_same_os_privileges_python_runtime_guards"`,
 `runtime_policy: "explicit_roots_and_signed_package_files_no_network_no_subprocess"`, and
-`provenance_scope`. Legacy schema v2 sidecars report `"package_file_sha256"`; schema v3 sidecars
+`provenance_scope`. It also exposes a runtime capability matrix:
+
+- `allowed_path_scopes`: `["explicit_collection_roots", "signed_plugin_package_files"]`
+- `denied_operations`: common out-of-scope filesystem APIs, `dir_fd` filesystem access, socket
+  creation, and common subprocess launch APIs
+- `filesystem_read_boundary`, `network_boundary`, `subprocess_boundary`, `import_boundary`,
+  `integrity_boundary`, and `identity_boundary`
+- `bypass_resistance`
+- `residual_risks`
+- `sandbox_upgrade_requirements`
+
+Legacy schema v2 sidecars report `"package_file_sha256"`; schema v3 sidecars
 report `"package_file_sha256+local_publisher_distribution_statement"` and expose
 `publisher_id`, `publisher_name`, `distribution_name`, `distribution_version`,
 `distribution_channel`, `distribution_origin`, `distribution_metadata_sha256`,
@@ -198,7 +209,9 @@ X's HMAC key; they are not an external CA, package registry, or transparency-log
 stronger future boundary should add OS/container-level filesystem/API capability enforcement and an
 external publisher trust model before arbitrary third-party collectors are encouraged; native
 extensions, captured imported callables, and lower-level OS APIs remain outside the Python guard
-contract.
+contract. The capability matrix is meant to make those gaps machine-readable in `/collectors`,
+`chroniclex collectors`, and the desktop collector panel; it is not a substitute for the future
+OS/container sandbox.
 
 ## Authoring contract
 

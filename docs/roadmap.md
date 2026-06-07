@@ -179,13 +179,19 @@ The repository now has a durable event-first architecture:
    - Main-process navigation no longer uses string-prefix matching for the Vite dev server and no longer passes denied `file:` or `javascript:` URLs to `shell.openExternal()`.
    - Acceptance evidence: `npm run security:electron` is part of `scripts/verify.ps1` and asserts `nodeIntegration: false`, `contextIsolation: true`, sandboxed preload, fixed directory-picker IPC channel, denied permissions, restricted navigation, CSP, and loopback API origins.
 
+21. **Collector runtime capability matrix and sandbox upgrade contract.**
+   - `CollectorRuntimePolicy` now carries a catalog-visible capability profile instead of only a runtime-policy name, host-access summary, and `sandboxed` flag.
+   - Built-in and guarded plugin catalog entries expose allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity boundaries, bypass resistance, residual risks, and sandbox upgrade requirements in API, CLI, and desktop surfaces.
+   - Guarded plugin entries continue to report `sandboxed: false`, same-OS-user host access, Python-runtime-guard bypass risks, and local-sidecar-only publisher/distribution trust so current controls cannot be mistaken for OS/container confinement or external registry attestation.
+   - Acceptance evidence: runtime-policy tests lock the full catalog contract; collector-discovery tests assert trusted, disabled/unloaded, API, CLI, and built-in catalog entries expose the capability matrix without overclaiming sandbox or external publisher trust.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
    - Signed provenance, subprocess execution, and Python runtime guards are implemented, but trusted plugins still run with the same OS user privileges as Chronicle X.
-   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init/distribution-metadata tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. This is still local sidecar integrity plus Python monkeypatching rather than external publisher/registry trust or OS/container capability confinement.
+   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init/distribution-metadata tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. The runtime capability matrix makes Python-guard boundaries and residual risks visible, but this is still local sidecar integrity plus Python monkeypatching rather than external publisher/registry trust or OS/container capability confinement.
    - Add process/container or platform-native permission enforcement and an external publisher trust model before encouraging arbitrary third-party collectors.
-   - Acceptance evidence: sandboxed collectors have bounded filesystem/API capabilities, package-manifest verification remains enforced, publisher/distribution provenance remains auditable, and failures are reported without compromising the host process.
+   - Future sandbox acceptance evidence: OS/container-sandboxed collectors have bounded filesystem/API capabilities enforced outside Python monkeypatches, package-manifest verification remains enforced, publisher/distribution provenance remains auditable, and failures are reported without compromising the host process.
 
 ## UX weaknesses to resolve
 
@@ -237,9 +243,9 @@ The repository now has a durable event-first architecture:
 
 ## Missing feature sequence
 
-1. OS-level collector capability sandboxing and external publisher/registry trust before broad third-party collector distribution.
+1. Implement an OS/container collector sandbox backend against the runtime capability matrix, then add external publisher/registry trust before broad third-party collector distribution.
 2. Rich export formats for citation-backed reports after the deterministic Markdown contract stays stable.
 
 ## Next highest-value task
 
-Design the OS-level collector capability sandbox and external publisher/registry trust model that builds on the current package-file plus local publisher/distribution sidecar provenance and subprocess boundary.
+Implement one OS/container collector sandbox backend against the runtime capability matrix, preserving package-file and local publisher/distribution provenance checks while replacing Python-only residual risks with enforceable platform evidence.
