@@ -14,7 +14,10 @@ from chroniclex.collectors.discovery import (
     CollectorPluginConfig,
     build_collector_registry,
 )
-from chroniclex.collectors.isolated import IsolatedCollectorError
+from chroniclex.collectors.isolated import (
+    IsolatedCollectorError,
+    _verified_distribution_metadata_sha256,
+)
 from chroniclex.collectors.provenance import (
     COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
     CollectorPluginProvenanceError,
@@ -312,6 +315,58 @@ def test_collector_discovery_rejects_distribution_metadata_fingerprint_mismatch(
     with pytest.raises(KeyError):
         registry_build.registry.get("journal_plugin")
 
+
+
+def test_isolated_child_recomputes_installed_distribution_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parent_observed_sha256 = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "2.4.0",
+    )
+
+    monkeypatch.setattr(
+        "chroniclex.collectors.isolated.importlib_metadata.distribution",
+        lambda package_name: FakeDistribution(name=package_name, version="2.4.0"),
+    )
+
+    assert (
+        _verified_distribution_metadata_sha256(
+            package_name="trusted-journal-plugin",
+            parent_observed_sha256=None,
+        )
+        == parent_observed_sha256
+    )
+    assert (
+        _verified_distribution_metadata_sha256(
+            package_name="trusted-journal-plugin",
+            parent_observed_sha256=parent_observed_sha256,
+        )
+        == parent_observed_sha256
+    )
+
+
+def test_isolated_child_rejects_distribution_metadata_changed_after_registry_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parent_observed_sha256 = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "2.4.0",
+    )
+
+    monkeypatch.setattr(
+        "chroniclex.collectors.isolated.importlib_metadata.distribution",
+        lambda package_name: FakeDistribution(name=package_name, version="9.9.9"),
+    )
+
+    with pytest.raises(
+        IsolatedCollectorError,
+        match="installed distribution metadata fingerprint changed after registry build",
+    ):
+        _verified_distribution_metadata_sha256(
+            package_name="trusted-journal-plugin",
+            parent_observed_sha256=parent_observed_sha256,
+        )
 
 def test_collector_publisher_provenance_fields_are_signature_protected(
     tmp_path: Path,

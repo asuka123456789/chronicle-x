@@ -408,6 +408,32 @@ def _package_file_sha256_payload(value: object) -> dict[str, str]:
     return hashes
 
 
+def distribution_metadata_sha256_for_distribution(distribution: object) -> str | None:
+    """Return a stable local fingerprint for installed Python distribution metadata."""
+
+    metadata = getattr(distribution, "metadata", None)
+    package_version = getattr(distribution, "version", None)
+    metadata_items: tuple[tuple[str, str], ...] = ()
+    if metadata is not None:
+        metadata_items = tuple(
+            sorted((str(key), str(value)) for key, value in metadata.items())
+        )
+    if not metadata_items and package_version is None:
+        return None
+    payload = {
+        "metadata": metadata_items,
+        "source": COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
+        "version": str(package_version) if package_version else None,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 
 
 

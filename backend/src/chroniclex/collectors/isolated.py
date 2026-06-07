@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata as importlib_metadata
 import json
 import os
 import subprocess
@@ -15,6 +16,7 @@ from typing import Any, Protocol, TypeGuard
 from chroniclex.collectors.base import CollectionContext, CollectionResult, CollectorManifest
 from chroniclex.collectors.provenance import (
     CollectorPluginProvenance,
+    distribution_metadata_sha256_for_distribution,
     load_collector_plugin_provenance,
 )
 from chroniclex.collectors.runtime_policy import enforce_collector_runtime_policy
@@ -141,12 +143,16 @@ def run_isolated_entry_point(
         value=entry_point_value,
         group=entry_point_group,
     )
+    expected_distribution_metadata_sha256 = _verified_distribution_metadata_sha256(
+        package_name=package_name,
+        parent_observed_sha256=distribution_metadata_sha256,
+    )
     provenance = load_collector_plugin_provenance(
         entry_point,
         signing_key=signing_key,
         package_name=package_name,
         package_version=package_version,
-        distribution_metadata_sha256=distribution_metadata_sha256,
+        distribution_metadata_sha256=expected_distribution_metadata_sha256,
     )
     del signing_key
     collector = _load_collector(entry_point)
@@ -162,6 +168,33 @@ def run_isolated_entry_point(
         "warnings": list(result.warnings),
         "stats": dict(result.stats),
     }
+
+
+def _verified_distribution_metadata_sha256(
+    *,
+    package_name: str | None,
+    parent_observed_sha256: str | None,
+) -> str | None:
+    """Return the distribution metadata digest the child should enforce before import."""
+
+    child_observed_sha256 = _distribution_metadata_sha256_for_package(package_name)
+    if child_observed_sha256 is None:
+        return parent_observed_sha256
+    if parent_observed_sha256 is not None and child_observed_sha256 != parent_observed_sha256:
+        raise IsolatedCollectorError(
+            "installed distribution metadata fingerprint changed after registry build"
+        )
+    return child_observed_sha256
+
+
+def _distribution_metadata_sha256_for_package(package_name: str | None) -> str | None:
+    if package_name is None:
+        return None
+    try:
+        distribution = importlib_metadata.distribution(package_name)
+    except importlib_metadata.PackageNotFoundError:
+        return None
+    return distribution_metadata_sha256_for_distribution(distribution)
 
 
 def main() -> None:

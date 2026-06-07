@@ -130,8 +130,9 @@ plus installed distribution metadata fingerprints when present. The main process
 from `sys.path` without importing plugin
 modules or parent packages; it registers an `IsolatedCollectorProxy`, not the plugin collector
 object. Plugin code imports only in a child Python process after the child repeats the provenance and
-source-hash checks, then verifies that the runtime `CollectorManifest` still matches the signed
-manifest before collection.
+source-hash checks, recomputes installed distribution metadata when the package is resolvable, and
+then verifies that the runtime `CollectorManifest` still matches the signed manifest before
+collection.
 
 The collector catalog exposes origin, trust/enabled state, load status, package/entry-point
 metadata, capabilities, safety notes, provenance status, execution model, `sandboxed: false`,

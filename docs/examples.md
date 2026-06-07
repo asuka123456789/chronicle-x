@@ -40,8 +40,8 @@ Schema v3 sidecars can also expose signed local publisher/distribution diagnosti
 when installed distribution metadata is available, the sidecar also binds a local distribution
 metadata SHA-256 fingerprint. These are local HMAC-protected statements with
 `external_verification: "none"`, not external registry attestations. Plugin code runs in a
-separate Python process after child-side revalidation, but that process is not
-an OS sandbox. During `collect()`, Chronicle X applies Python runtime guards that allow common file
+separate Python process after child-side provenance and distribution-metadata revalidation, but that
+process is not an OS sandbox. During `collect()`, Chronicle X applies Python runtime guards that allow common file
 APIs only under explicit roots plus the signed plugin package, deny socket creation, and deny common
 subprocess launch APIs; the plugin still has the same OS user privileges, so treat this as a guardrail
 rather than full confinement. Use

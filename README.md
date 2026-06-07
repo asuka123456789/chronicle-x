@@ -114,7 +114,7 @@ Installed plugin candidates are visible for audit, but they are not imported unl
 4. Verify entry-point group/name/value, package name/version when available, entry-module SHA-256, package-file SHA-256 manifest, and signed collector manifest preview fields.
 5. For schema v3 sidecars, verify local publisher/distribution statements and, when installed distribution metadata is available, the signed distribution metadata SHA-256 fingerprint.
 6. Register an `IsolatedCollectorProxy` in the main process instead of importing the plugin.
-7. Revalidate provenance in the child process before plugin import, then validate the runtime manifest against the signed manifest before collection.
+7. Revalidate provenance in the child process before plugin import, recomputing installed distribution metadata when it is resolvable, then validate the runtime manifest against the signed manifest before collection.
 8. During `collect()`, apply Python runtime guards for common file APIs, socket creation, and common subprocess APIs.
 
 Important boundary statement:

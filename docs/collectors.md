@@ -162,8 +162,9 @@ provenance verification, and process-isolated execution:
    verification passes, the registry stores an
    `IsolatedCollectorProxy` instead of the plugin object.
 7. Plugin code imports and runs only in a child Python process. The child process repeats provenance
-   and source-hash verification before import, then checks that the runtime `collector.manifest`
-   still matches the signed manifest fields before collection.
+   and source-hash verification, recomputes installed distribution metadata when the package is
+   resolvable, and then checks that the runtime `collector.manifest` still matches the signed
+   manifest fields before collection.
 8. Trusted plugin collectors can be run through `POST /collectors/{collector_name}/collect` or
    `chroniclex scan-collector <collector> --trust <collector> --root <path>`.
 

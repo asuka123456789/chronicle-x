@@ -17,9 +17,7 @@ collection.
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata as importlib_metadata
-import json
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -37,7 +35,7 @@ from chroniclex.collectors.filesystem import FileSystemCollector
 from chroniclex.collectors.isolated import IsolatedCollectorProxy
 from chroniclex.collectors.photo_exif import PhotoExifCollector
 from chroniclex.collectors.provenance import (
-    COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
+    distribution_metadata_sha256_for_distribution,
     load_collector_plugin_provenance,
 )
 from chroniclex.collectors.runtime_policy import (
@@ -569,32 +567,12 @@ def _entry_point_distribution(
 def _entry_point_distribution_metadata_sha256(
     entry_point: importlib_metadata.EntryPoint,
 ) -> str | None:
-    """Return a stable local fingerprint for installed distribution metadata."""
+    """Return the local fingerprint for an entry point's installed distribution metadata."""
 
     distribution = getattr(entry_point, "dist", None)
     if distribution is None:
         return None
-    metadata = getattr(distribution, "metadata", None)
-    package_version = getattr(distribution, "version", None)
-    metadata_items: tuple[tuple[str, str], ...] = ()
-    if metadata is not None:
-        metadata_items = tuple(
-            sorted((str(key), str(value)) for key, value in metadata.items())
-        )
-    if not metadata_items and package_version is None:
-        return None
-    payload = {
-        "metadata": metadata_items,
-        "source": COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
-        "version": str(package_version) if package_version else None,
-    }
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return distribution_metadata_sha256_for_distribution(distribution)
 
 
 def _entry_point_trust_keys(
