@@ -784,6 +784,12 @@ def _assert_plugin_runtime_capability_matrix(entry: Any) -> None:
     assert entry.sandbox_backend == "python_runtime_guards"
     assert entry.sandbox_backend_available is True
     assert entry.sandbox_backend_os_enforced is False
+    assert "child_module=chroniclex.collectors.isolated" in (
+        entry.sandbox_backend_availability_evidence
+    )
+    assert "child_module_spec_found=true" in (
+        entry.sandbox_backend_availability_evidence
+    )
     assert entry.sandbox_required is False
     assert entry.sandbox_failure_reason is None
     assert entry.sandboxed is False
@@ -840,6 +846,12 @@ def _assert_plugin_runtime_capability_payload(payload: dict[str, Any]) -> None:
     assert payload["sandbox_backend"] == "python_runtime_guards"
     assert payload["sandbox_backend_available"] is True
     assert payload["sandbox_backend_os_enforced"] is False
+    assert "child_module=chroniclex.collectors.isolated" in payload[
+        "sandbox_backend_availability_evidence"
+    ]
+    assert "child_module_spec_found=true" in payload[
+        "sandbox_backend_availability_evidence"
+    ]
     assert payload["sandbox_required"] is False
     assert payload["sandbox_failure_reason"] is None
     assert payload["sandboxed"] is False
@@ -889,6 +901,7 @@ def _assert_builtin_runtime_capability_matrix(entry: Any) -> None:
     assert entry.sandbox_backend == "not_applicable_builtin_in_process"
     assert entry.sandbox_backend_available is True
     assert entry.sandbox_backend_os_enforced is False
+    assert entry.sandbox_backend_availability_evidence == ()
     assert entry.sandbox_required is False
     assert entry.sandbox_failure_reason is None
     assert entry.sandboxed is False

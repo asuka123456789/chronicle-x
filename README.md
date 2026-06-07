@@ -139,7 +139,7 @@ Important boundary statement:
 - Catalog fields deliberately expose `sandboxed: false`, same-user host access, package-manifest fingerprints, publisher/distribution diagnostics, `publisher_identity_verified: false`, `external_registry_verified: false`, and `external_verification: "none"` so the UI cannot overstate trust.
 - The collector catalog also exposes the runtime capability matrix: allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity/environment boundaries, bypass resistance, residual risks, and sandbox upgrade requirements. These fields document the current boundary; they do **not** claim OS/container enforcement.
 - The isolated plugin child receives an allowlisted process environment plus a transient provenance key that is removed before plugin import; unrelated parent-process environment secrets are not inherited.
-- `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` fails closed for trusted plugins until a selected backend can report OS/container enforcement. The default `python_runtime_guards` backend remains available for explicit local trust flows, but it does not satisfy that requirement.
+- `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` fails closed for trusted plugins until a selected backend can report OS/container enforcement. The default `python_runtime_guards` backend remains available for explicit local trust flows, but it does not satisfy that requirement; catalog availability evidence records the selected execution model, runtime policy, child runner module, OS-enforcement flag, and child-module probe result.
 
 ## Developer verification
 

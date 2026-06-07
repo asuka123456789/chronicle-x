@@ -13,6 +13,7 @@ import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import util as importlib_util
 
 from chroniclex.collectors.runtime_policy import (
     PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
@@ -105,11 +106,21 @@ DEFAULT_COLLECTOR_SANDBOX_ENVIRONMENT_SPEC = CollectorSandboxEnvironmentSpec()
 
 
 @dataclass(frozen=True, slots=True)
+class CollectorSandboxAvailabilityStatus:
+    """Probe result for whether a sandbox backend can currently launch children."""
+
+    available: bool
+    reason: str | None
+    evidence: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CollectorSandboxLaunchSpec:
     """Subprocess launch contract produced by a collector sandbox backend."""
 
     backend_name: str
     execution_model: str
+    child_module: str
     runtime_policy_name: str
     os_enforced: bool
     child_arguments: tuple[str, ...]
@@ -135,6 +146,7 @@ class CollectorSandboxBackend:
 
     name: str
     execution_model: str
+    child_module: str
     runtime_policy: CollectorRuntimePolicy
     available: bool
     os_enforced: bool
@@ -155,6 +167,12 @@ class CollectorSandboxBackend:
             raise ValueError(
                 f"collector sandbox backend {self.name!r} execution model must not be empty"
             )
+        child_module = self.child_module.strip()
+        if not child_module:
+            raise ValueError(
+                f"collector sandbox backend {self.name!r} child module must not be empty"
+            )
+        object.__setattr__(self, "child_module", child_module)
         if self.os_enforced and not self.runtime_policy.sandboxed:
             raise ValueError(
                 f"collector sandbox backend {self.name!r} cannot report OS enforcement "
@@ -170,14 +188,51 @@ class CollectorSandboxBackend:
                 f"collector sandbox backend {self.name!r} unavailable reason must not be empty"
             )
 
+    def availability_status(self) -> CollectorSandboxAvailabilityStatus:
+        """Return current backend availability with concrete launch evidence."""
+
+        evidence: tuple[str, ...] = (
+            f"execution_model={self.execution_model}",
+            f"runtime_policy={self.runtime_policy.name}",
+            f"child_module={self.child_module}",
+            f"os_enforced={str(self.os_enforced).lower()}",
+        )
+        if not self.available:
+            return CollectorSandboxAvailabilityStatus(
+                available=False,
+                reason=(
+                    self.unavailable_reason
+                    or f"collector sandbox backend is unavailable: {self.name}"
+                ),
+                evidence=evidence,
+            )
+
+        child_module_spec_found = importlib_util.find_spec(self.child_module) is not None
+        evidence = (
+            *evidence,
+            f"child_module_spec_found={str(child_module_spec_found).lower()}",
+        )
+        if not child_module_spec_found:
+            return CollectorSandboxAvailabilityStatus(
+                available=False,
+                reason=(
+                    "collector sandbox backend child runner module is unavailable: "
+                    f"{self.child_module}"
+                ),
+                evidence=evidence,
+            )
+        return CollectorSandboxAvailabilityStatus(
+            available=True,
+            reason=None,
+            evidence=evidence,
+        )
+
     def validate_requirements(self, *, require_os_sandbox: bool) -> str | None:
         """Return a fail-closed reason when this backend cannot satisfy requirements."""
 
-        if not self.available:
-            return (
-                self.unavailable_reason
-                or f"collector sandbox backend is unavailable: {self.name}"
-            )
+        availability_status = self.availability_status()
+        if not availability_status.available:
+            return availability_status.reason
         if require_os_sandbox and not self.os_enforced:
             return (
                 "collector plugin requires OS/container sandbox, but selected backend "
@@ -185,13 +240,19 @@ class CollectorSandboxBackend:
             )
         return None
 
-    def to_catalog_fields(self, *, require_os_sandbox: bool) -> dict[str, bool | str | None]:
+    def to_catalog_fields(
+        self, *, require_os_sandbox: bool
+    ) -> dict[str, bool | list[str] | str | None]:
         """Return stable catalog diagnostics for API, CLI, and UI surfaces."""
 
+        availability_status = self.availability_status()
         return {
             "sandbox_backend": self.name,
-            "sandbox_backend_available": self.available,
+            "sandbox_backend_available": availability_status.available,
             "sandbox_backend_os_enforced": self.os_enforced,
+            "sandbox_backend_availability_evidence": list(
+                availability_status.evidence
+            ),
             "sandbox_required": require_os_sandbox,
             "sandbox_failure_reason": self.validate_requirements(
                 require_os_sandbox=require_os_sandbox
@@ -204,6 +265,7 @@ class CollectorSandboxBackend:
         return CollectorSandboxLaunchSpec(
             backend_name=self.name,
             execution_model=self.execution_model,
+            child_module=self.child_module,
             runtime_policy_name=self.runtime_policy.name,
             os_enforced=self.os_enforced,
             child_arguments=("--runtime-policy", self.runtime_policy.name),
@@ -214,6 +276,7 @@ class CollectorSandboxBackend:
 PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND = CollectorSandboxBackend(
     name=DEFAULT_COLLECTOR_SANDBOX_BACKEND,
     execution_model="isolated_subprocess",
+    child_module="chroniclex.collectors.isolated",
     runtime_policy=PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
     available=True,
     os_enforced=False,

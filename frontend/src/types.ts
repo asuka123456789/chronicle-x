@@ -28,6 +28,7 @@ export type CollectorManifest = {
   sandbox_backend: string;
   sandbox_backend_available: boolean;
   sandbox_backend_os_enforced: boolean;
+  sandbox_backend_availability_evidence: string[];
   sandbox_required: boolean;
   sandbox_failure_reason: string | null;
   sandboxed: boolean;

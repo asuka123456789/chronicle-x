@@ -119,6 +119,7 @@ class CollectorCatalogEntry:
     sandbox_backend: str = "not_applicable_builtin_in_process"
     sandbox_backend_available: bool = True
     sandbox_backend_os_enforced: bool = False
+    sandbox_backend_availability_evidence: tuple[str, ...] = ()
     sandbox_required: bool = False
     sandbox_failure_reason: str | None = None
     sandboxed: bool = BUILTIN_COLLECTOR_RUNTIME_POLICY.sandboxed
@@ -205,6 +206,9 @@ class CollectorCatalogEntry:
             "sandbox_backend": self.sandbox_backend,
             "sandbox_backend_available": self.sandbox_backend_available,
             "sandbox_backend_os_enforced": self.sandbox_backend_os_enforced,
+            "sandbox_backend_availability_evidence": list(
+                self.sandbox_backend_availability_evidence
+            ),
             "sandbox_required": self.sandbox_required,
             "sandbox_failure_reason": self.sandbox_failure_reason,
             "sandboxed": self.sandboxed,

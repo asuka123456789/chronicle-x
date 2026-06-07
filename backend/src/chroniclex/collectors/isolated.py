@@ -74,7 +74,7 @@ class IsolatedCollectorProxy:
         command = [
             sys.executable,
             "-m",
-            "chroniclex.collectors.isolated",
+            launch_spec.child_module,
             "--entry-point-group",
             self.provenance.entry_point_group,
             "--entry-point-name",

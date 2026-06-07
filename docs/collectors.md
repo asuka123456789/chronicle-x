@@ -177,13 +177,16 @@ The catalog deliberately exposes `execution_model: "isolated_subprocess"`, `sand
 - `sandbox_backend`
 - `sandbox_backend_available`
 - `sandbox_backend_os_enforced`
+- `sandbox_backend_availability_evidence`
 - `sandbox_required`
 - `sandbox_failure_reason`
 
 The default `python_runtime_guards` backend is available but not OS-enforced. If
 `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` is set, trusted
 plugins stay catalog-visible but `loaded: false` until a selected backend can prove OS/container
-enforcement.
+enforcement. Backend availability is probed before registration and reports evidence such as the
+execution model, runtime policy, child runner module, OS-enforcement flag, and whether the child
+runner module can be resolved.
 
 The catalog also exposes a runtime capability matrix:
 

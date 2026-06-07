@@ -547,6 +547,10 @@ export function App() {
                       </p>
                     ) : null}
                     <p>
+                      Sandbox availability evidence:{" "}
+                      {formatPolicyList(collector.sandbox_backend_availability_evidence)}.
+                    </p>
+                    <p>
                       Boundary: {collector.isolation_boundary}; host access:{" "}
                       {collector.host_access}.
                     </p>

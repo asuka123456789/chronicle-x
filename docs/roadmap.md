@@ -211,6 +211,11 @@ The repository now has a durable event-first architecture:
    - `CollectorSandboxLaunchSpec` now builds both child arguments and the child environment, leaving `isolated.py` with a compatibility wrapper rather than an independent allowlist implementation.
    - Acceptance evidence: sandbox tests assert the environment spec excludes unrelated host secrets while preserving Python runtime paths and the transient provenance key; collector-discovery tests still capture isolated launch envs through the proxy path.
 
+27. **Collector sandbox backend availability has probe evidence.**
+   - Backend availability now resolves through `CollectorSandboxAvailabilityStatus` instead of only a stored boolean.
+   - The selected backend records catalog-visible evidence for execution model, runtime policy, child runner module, OS-enforcement flag, and child-module resolution before trusted plugins register.
+   - Acceptance evidence: sandbox tests prove the Python-guard backend reports positive child-module probe evidence and that missing child-runner modules fail closed; collector-discovery/API/UI surfaces include `sandbox_backend_availability_evidence`.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**

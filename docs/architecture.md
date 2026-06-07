@@ -165,9 +165,11 @@ name, and asks that backend for a `CollectorSandboxLaunchSpec` before building t
 The launch spec also carries the `CollectorSandboxEnvironmentSpec` that builds the allowlisted child
 environment, including the transient provenance HMAC key and Python import path, so backend-specific
 arguments and environment shaping stay behind the sandbox contract instead of scattering through the
-proxy. The matrix is descriptive, not aspirational: a future sandbox backend must replace the
-residual risks with tested OS/container enforcement evidence instead of merely renaming fields or
-setting `sandboxed: true`.
+proxy. Backend availability is probed through the same contract: catalog fields expose the selected
+execution model, runtime policy, child runner module, OS-enforcement flag, and whether that child
+module can be resolved before trusted plugins are registered. The matrix is descriptive, not
+aspirational: a future sandbox backend must replace the residual risks with tested OS/container
+enforcement evidence instead of merely renaming fields or setting `sandboxed: true`.
 
 Sandbox backend selection is a separate fail-closed contract in `chroniclex.collectors.sandbox`.
 The current `python_runtime_guards` backend is available and auditable, but it is explicitly marked
