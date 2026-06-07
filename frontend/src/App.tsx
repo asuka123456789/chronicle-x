@@ -535,6 +535,18 @@ export function App() {
                       {collector.sandboxed ? "yes" : "no"}.
                     </p>
                     <p>
+                      Sandbox backend: {collector.sandbox_backend}; available:{" "}
+                      {formatVerification(collector.sandbox_backend_available)};
+                      OS-enforced:{" "}
+                      {formatVerification(collector.sandbox_backend_os_enforced)};
+                      required: {formatVerification(collector.sandbox_required)}.
+                    </p>
+                    {collector.sandbox_failure_reason ? (
+                      <p className="text-amber-200">
+                        Sandbox gate: {collector.sandbox_failure_reason}.
+                      </p>
+                    ) : null}
+                    <p>
                       Boundary: {collector.isolation_boundary}; host access:{" "}
                       {collector.host_access}.
                     </p>

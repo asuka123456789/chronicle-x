@@ -25,6 +25,11 @@ export type CollectorManifest = {
   package_manifest_sha256: string | null;
   signature_algorithm: string | null;
   execution_model: string;
+  sandbox_backend: string;
+  sandbox_backend_available: boolean;
+  sandbox_backend_os_enforced: boolean;
+  sandbox_required: boolean;
+  sandbox_failure_reason: string | null;
   sandboxed: boolean;
   isolation_boundary: string;
   host_access: string;

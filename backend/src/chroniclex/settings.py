@@ -10,6 +10,7 @@ from chroniclex.collectors.discovery import (
     DEFAULT_COLLECTOR_ENTRY_POINT_GROUP,
     CollectorPluginConfig,
 )
+from chroniclex.collectors.sandbox import DEFAULT_COLLECTOR_SANDBOX_BACKEND
 from chroniclex.local_api_security import (
     DEFAULT_API_ALLOWED_HOSTS,
     DEFAULT_API_ALLOWED_ORIGINS,
@@ -35,6 +36,8 @@ class Settings:
     disabled_collector_plugins: tuple[str, ...] = ()
     collector_plugin_provenance_key: str | None = None
     collector_plugin_timeout_seconds: float = 30.0
+    collector_plugin_sandbox_backend: str = DEFAULT_COLLECTOR_SANDBOX_BACKEND
+    collector_plugin_require_os_sandbox: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -84,6 +87,13 @@ class Settings:
             collector_plugin_timeout_seconds=float(
                 os.environ.get("CHRONICLEX_COLLECTOR_PLUGIN_TIMEOUT_SECONDS", "30")
             ),
+            collector_plugin_sandbox_backend=os.environ.get(
+                "CHRONICLEX_COLLECTOR_PLUGIN_SANDBOX_BACKEND",
+                DEFAULT_COLLECTOR_SANDBOX_BACKEND,
+            ),
+            collector_plugin_require_os_sandbox=_bool_setting(
+                "CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX"
+            ),
         )
 
     def collector_plugin_config(self) -> CollectorPluginConfig:
@@ -93,6 +103,8 @@ class Settings:
             disabled_plugins=self.disabled_collector_plugins,
             provenance_signing_key=self.collector_plugin_provenance_key,
             isolated_timeout_seconds=self.collector_plugin_timeout_seconds,
+            sandbox_backend_name=self.collector_plugin_sandbox_backend,
+            require_os_sandbox=self.collector_plugin_require_os_sandbox,
         )
 
 
@@ -101,3 +113,15 @@ def _csv_setting(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
     if raw_value is None:
         return default
     return tuple(part.strip() for part in raw_value.split(",") if part.strip())
+
+
+def _bool_setting(name: str, default: bool = False) -> bool:
+    raw_value = os.environ.get(name)
+    if raw_value is None or not raw_value.strip():
+        return default
+    normalized_value = raw_value.strip().lower()
+    if normalized_value in {"1", "true", "yes", "on"}:
+        return True
+    if normalized_value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean value")

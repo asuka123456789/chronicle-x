@@ -40,12 +40,15 @@ from chroniclex.collectors.provenance import (
 )
 from chroniclex.collectors.runtime_policy import (
     BUILTIN_COLLECTOR_RUNTIME_POLICY,
-    PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
     CollectorRuntimePolicy,
+)
+from chroniclex.collectors.sandbox import (
+    DEFAULT_COLLECTOR_SANDBOX_BACKEND,
+    CollectorSandboxBackend,
+    collector_sandbox_backend_for_name,
 )
 
 DEFAULT_COLLECTOR_ENTRY_POINT_GROUP = "chroniclex.collectors"
-PLUGIN_EXECUTION_MODEL = "isolated_subprocess"
 PLUGIN_PROVENANCE_SCOPE = "package_file_sha256"
 
 
@@ -58,6 +61,8 @@ class CollectorPluginConfig:
     disabled_plugins: tuple[str, ...] = ()
     provenance_signing_key: str | None = None
     isolated_timeout_seconds: float = 30.0
+    sandbox_backend_name: str = DEFAULT_COLLECTOR_SANDBOX_BACKEND
+    require_os_sandbox: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -70,6 +75,15 @@ class CollectorPluginConfig:
             "disabled_plugins",
             _normalize_plugin_names(self.disabled_plugins),
         )
+        object.__setattr__(
+            self,
+            "sandbox_backend_name",
+            collector_sandbox_backend_for_name(self.sandbox_backend_name).name,
+        )
+
+    @property
+    def sandbox_backend(self) -> CollectorSandboxBackend:
+        return collector_sandbox_backend_for_name(self.sandbox_backend_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +116,11 @@ class CollectorCatalogEntry:
     package_manifest_sha256: str | None = None
     signature_algorithm: str | None = None
     execution_model: str = "in_process"
+    sandbox_backend: str = "not_applicable_builtin_in_process"
+    sandbox_backend_available: bool = True
+    sandbox_backend_os_enforced: bool = False
+    sandbox_required: bool = False
+    sandbox_failure_reason: str | None = None
     sandboxed: bool = BUILTIN_COLLECTOR_RUNTIME_POLICY.sandboxed
     isolation_boundary: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.isolation_boundary
     host_access: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.host_access
@@ -183,6 +202,11 @@ class CollectorCatalogEntry:
             "package_manifest_sha256": self.package_manifest_sha256,
             "signature_algorithm": self.signature_algorithm,
             "execution_model": self.execution_model,
+            "sandbox_backend": self.sandbox_backend,
+            "sandbox_backend_available": self.sandbox_backend_available,
+            "sandbox_backend_os_enforced": self.sandbox_backend_os_enforced,
+            "sandbox_required": self.sandbox_required,
+            "sandbox_failure_reason": self.sandbox_failure_reason,
             "sandboxed": self.sandboxed,
             "isolation_boundary": self.isolation_boundary,
             "host_access": self.host_access,
@@ -318,6 +342,16 @@ def _runtime_policy_catalog_entry_fields(
     }
 
 
+def _sandbox_backend_catalog_entry_fields(
+    backend: CollectorSandboxBackend,
+    *,
+    require_os_sandbox: bool,
+) -> dict[str, Any]:
+    """Return dataclass-ready catalog fields for a selected sandbox backend."""
+
+    return backend.to_catalog_fields(require_os_sandbox=require_os_sandbox)
+
+
 def _builtin_collectors() -> tuple[Collector, ...]:
     return (
         FileSystemCollector(),
@@ -343,6 +377,10 @@ def _catalog_entry_for_plugin(
     entry_point: importlib_metadata.EntryPoint,
     config: CollectorPluginConfig,
 ) -> _PluginLoadResult:
+    sandbox_backend = config.sandbox_backend
+    sandbox_failure_reason = sandbox_backend.validate_requirements(
+        require_os_sandbox=config.require_os_sandbox
+    )
     package_name, package_version = _entry_point_distribution(entry_point)
     distribution_metadata_sha256 = _entry_point_distribution_metadata_sha256(entry_point)
     trust_keys = _entry_point_trust_keys(entry_point, package_name)
@@ -369,12 +407,24 @@ def _catalog_entry_for_plugin(
         entry_point_name=entry_point.name,
         entry_point_value=entry_point.value,
         load_error=None if not enabled else ("not trusted" if not trusted else None),
-        execution_model=PLUGIN_EXECUTION_MODEL,
-        **_runtime_policy_catalog_entry_fields(PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY),
+        execution_model=sandbox_backend.execution_model,
+        **_sandbox_backend_catalog_entry_fields(
+            sandbox_backend,
+            require_os_sandbox=config.require_os_sandbox,
+        ),
+        **_runtime_policy_catalog_entry_fields(sandbox_backend.runtime_policy),
         provenance_scope=PLUGIN_PROVENANCE_SCOPE,
     )
     if not enabled or not trusted:
         return _PluginLoadResult(catalog_entry=base_entry)
+    if sandbox_failure_reason is not None:
+        return _PluginLoadResult(
+            catalog_entry=replace(
+                base_entry,
+                description="Trusted collector entry point failed sandbox requirements.",
+                load_error=sandbox_failure_reason,
+            )
+        )
 
     try:
         provenance = load_collector_plugin_provenance(
@@ -427,8 +477,10 @@ def _catalog_entry_for_plugin(
                 provenance_catalog["package_manifest_sha256"]
             ),
             signature_algorithm=str(provenance_catalog["signature_algorithm"]),
-            execution_model=PLUGIN_EXECUTION_MODEL,
-            runtime_policy_contract=PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+            execution_model=sandbox_backend.execution_model,
+            runtime_policy_contract=sandbox_backend.runtime_policy,
+            sandbox_backend_contract=sandbox_backend,
+            sandbox_required=config.require_os_sandbox,
             provenance_scope=str(provenance_catalog["provenance_scope"]),
             publisher_provenance_verified=bool(
                 provenance_catalog["publisher_provenance_verified"]
@@ -532,6 +584,8 @@ def _catalog_entry_from_collector(
     signature_algorithm: str | None = None,
     execution_model: str = "in_process",
     runtime_policy_contract: CollectorRuntimePolicy = BUILTIN_COLLECTOR_RUNTIME_POLICY,
+    sandbox_backend_contract: CollectorSandboxBackend | None = None,
+    sandbox_required: bool = False,
     provenance_scope: str | None = None,
     publisher_provenance_verified: bool = False,
     publisher_statement_hmac_verified: bool = False,
@@ -576,6 +630,14 @@ def _catalog_entry_from_collector(
         package_manifest_sha256=package_manifest_sha256,
         signature_algorithm=signature_algorithm,
         execution_model=execution_model,
+        **(
+            _sandbox_backend_catalog_entry_fields(
+                sandbox_backend_contract,
+                require_os_sandbox=sandbox_required,
+            )
+            if sandbox_backend_contract is not None
+            else {}
+        ),
         **_runtime_policy_catalog_entry_fields(runtime_policy_contract),
         provenance_scope=provenance_scope,
         publisher_provenance_verified=publisher_provenance_verified,

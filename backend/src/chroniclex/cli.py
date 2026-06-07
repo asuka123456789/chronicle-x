@@ -96,6 +96,22 @@ def main() -> None:
         default=None,
         help="Collector plugin entry-point group; defaults to settings/env value",
     )
+    collectors.add_argument(
+        "--collector-sandbox-backend",
+        default=None,
+        help=(
+            "Collector plugin sandbox backend; defaults to "
+            "CHRONICLEX_COLLECTOR_PLUGIN_SANDBOX_BACKEND"
+        ),
+    )
+    collectors.add_argument(
+        "--require-os-sandbox",
+        action="store_true",
+        help=(
+            "List trusted plugins as unloadable unless the selected backend is "
+            "OS/container enforced"
+        ),
+    )
 
     scan_collector = subcommands.add_parser(
         "scan-collector",
@@ -145,6 +161,19 @@ def main() -> None:
         "--entry-point-group",
         default=None,
         help="Collector plugin entry-point group; defaults to settings/env value",
+    )
+    scan_collector.add_argument(
+        "--collector-sandbox-backend",
+        default=None,
+        help=(
+            "Collector plugin sandbox backend; defaults to "
+            "CHRONICLEX_COLLECTOR_PLUGIN_SANDBOX_BACKEND"
+        ),
+    )
+    scan_collector.add_argument(
+        "--require-os-sandbox",
+        action="store_true",
+        help="Refuse trusted plugin execution unless the selected backend is OS/container enforced",
     )
 
     scan_files = subcommands.add_parser("scan-files", help="Scan file and directory metadata")
@@ -555,6 +584,12 @@ def _collector_plugin_config_from_args(args: argparse.Namespace) -> CollectorPlu
         disabled_plugins=tuple(settings.disabled_collector_plugins) + tuple(args.disable or ()),
         provenance_signing_key=settings.collector_plugin_provenance_key,
         isolated_timeout_seconds=settings.collector_plugin_timeout_seconds,
+        sandbox_backend_name=(
+            args.collector_sandbox_backend or settings.collector_plugin_sandbox_backend
+        ),
+        require_os_sandbox=(
+            settings.collector_plugin_require_os_sandbox or args.require_os_sandbox
+        ),
     )
 
 

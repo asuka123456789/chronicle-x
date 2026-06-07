@@ -165,6 +165,49 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
         disabled_build.registry.get("journal_plugin")
 
 
+def test_collector_discovery_requires_os_sandbox_before_loading_trusted_plugins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(tmp_path, module_name="sandbox_required_plugin")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = importlib_metadata.EntryPoint(
+        name="journal_plugin",
+        value=f"{module_path.stem}:make_collector",
+        group="chroniclex.collectors",
+    )
+
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+            require_os_sandbox=True,
+        ),
+        entry_points=(entry_point,),
+    )
+
+    plugin_entry = _catalog_entry(registry_build.catalog, "journal_plugin")
+
+    assert plugin_entry.trusted is True
+    assert plugin_entry.enabled is True
+    assert plugin_entry.loaded is False
+    assert plugin_entry.provenance_verified is False
+    assert plugin_entry.sandbox_backend == "python_runtime_guards"
+    assert plugin_entry.sandbox_backend_available is True
+    assert plugin_entry.sandbox_backend_os_enforced is False
+    assert plugin_entry.sandbox_required is True
+    assert plugin_entry.sandbox_failure_reason == plugin_entry.load_error
+    assert "requires OS/container sandbox" in (plugin_entry.load_error or "")
+    assert module_path.stem not in sys.modules
+    with pytest.raises(KeyError):
+        registry_build.registry.get("journal_plugin")
+
+
+def test_collector_discovery_rejects_unknown_sandbox_backend() -> None:
+    with pytest.raises(ValueError, match="unsupported collector sandbox backend"):
+        CollectorPluginConfig(sandbox_backend_name="future_backend_without_contract")
+
+
 def test_collector_discovery_exposes_signed_publisher_distribution_provenance(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -611,7 +654,56 @@ def test_cli_lists_and_runs_trusted_plugin_collectors(
     assert collected["events"][0]["source"]["collector"] == "journal_plugin"
 
 
+def test_cli_require_os_sandbox_lists_trusted_plugins_as_unloadable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module_path = _write_plugin_module(tmp_path, module_name="cli_sandbox_required_plugin")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = importlib_metadata.EntryPoint(
+        name="journal_plugin",
+        value=f"{module_path.stem}:make_collector",
+        group="chroniclex.collectors",
+    )
+    monkeypatch.setattr(
+        "chroniclex.collectors.discovery.importlib_metadata.entry_points",
+        lambda: FakeEntryPoints((entry_point,)),
+    )
+    monkeypatch.setenv("CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY", PROVENANCE_KEY)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "chroniclex",
+            "collectors",
+            "--trust",
+            "journal_plugin",
+            "--require-os-sandbox",
+        ],
+    )
+
+    cli_module.main()
+
+    listed = json.loads(capsys.readouterr().out)
+    listed_plugin = next(
+        entry for entry in listed["collectors"] if entry["name"] == "journal_plugin"
+    )
+    assert listed_plugin["trusted"] is True
+    assert listed_plugin["loaded"] is False
+    assert listed_plugin["sandbox_backend"] == "python_runtime_guards"
+    assert listed_plugin["sandbox_backend_os_enforced"] is False
+    assert listed_plugin["sandbox_required"] is True
+    assert listed_plugin["sandbox_failure_reason"] == listed_plugin["load_error"]
+    assert "requires OS/container sandbox" in listed_plugin["load_error"]
+
+
 def _assert_plugin_runtime_capability_matrix(entry: Any) -> None:
+    assert entry.sandbox_backend == "python_runtime_guards"
+    assert entry.sandbox_backend_available is True
+    assert entry.sandbox_backend_os_enforced is False
+    assert entry.sandbox_required is False
+    assert entry.sandbox_failure_reason is None
     assert entry.sandboxed is False
     assert entry.isolation_boundary == "separate_python_process_with_runtime_policy_guards"
     assert entry.host_access == "same_user_same_os_privileges_python_runtime_guards"
@@ -663,6 +755,11 @@ def _assert_plugin_runtime_capability_matrix(entry: Any) -> None:
 
 
 def _assert_plugin_runtime_capability_payload(payload: dict[str, Any]) -> None:
+    assert payload["sandbox_backend"] == "python_runtime_guards"
+    assert payload["sandbox_backend_available"] is True
+    assert payload["sandbox_backend_os_enforced"] is False
+    assert payload["sandbox_required"] is False
+    assert payload["sandbox_failure_reason"] is None
     assert payload["sandboxed"] is False
     assert payload["isolation_boundary"] == (
         "separate_python_process_with_runtime_policy_guards"
@@ -707,6 +804,11 @@ def _assert_plugin_runtime_capability_payload(payload: dict[str, Any]) -> None:
 
 def _assert_builtin_runtime_capability_matrix(entry: Any) -> None:
     assert entry.origin == "builtin"
+    assert entry.sandbox_backend == "not_applicable_builtin_in_process"
+    assert entry.sandbox_backend_available is True
+    assert entry.sandbox_backend_os_enforced is False
+    assert entry.sandbox_required is False
+    assert entry.sandbox_failure_reason is None
     assert entry.sandboxed is False
     assert entry.runtime_policy == "collector_contract_only"
     assert entry.isolation_boundary == "same_python_process"

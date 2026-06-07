@@ -172,7 +172,20 @@ The catalog deliberately exposes `execution_model: "isolated_subprocess"`, `sand
 `isolation_boundary: "separate_python_process_with_runtime_policy_guards"`,
 `host_access: "same_user_same_os_privileges_python_runtime_guards"`,
 `runtime_policy: "explicit_roots_and_signed_package_files_no_network_no_subprocess"`, and
-`provenance_scope`. It also exposes a runtime capability matrix:
+`provenance_scope`. It also exposes sandbox backend diagnostics:
+
+- `sandbox_backend`
+- `sandbox_backend_available`
+- `sandbox_backend_os_enforced`
+- `sandbox_required`
+- `sandbox_failure_reason`
+
+The default `python_runtime_guards` backend is available but not OS-enforced. If
+`CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` is set, trusted
+plugins stay catalog-visible but `loaded: false` until a selected backend can prove OS/container
+enforcement.
+
+The catalog also exposes a runtime capability matrix:
 
 - `allowed_path_scopes`: `["explicit_collection_roots", "signed_plugin_package_files"]`
 - `denied_operations`: common out-of-scope filesystem APIs, `dir_fd` filesystem access, socket

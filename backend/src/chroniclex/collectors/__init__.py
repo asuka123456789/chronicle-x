@@ -51,11 +51,21 @@ from chroniclex.collectors.runtime_policy import (
     CollectorRuntimeCapabilityProfile,
     CollectorRuntimePolicy,
 )
+from chroniclex.collectors.sandbox import (
+    DEFAULT_COLLECTOR_SANDBOX_BACKEND,
+    PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
+    SUPPORTED_COLLECTOR_SANDBOX_BACKENDS,
+    CollectorSandboxBackend,
+    collector_sandbox_backend_for_name,
+)
 
 __all__ = [
     "BUILTIN_COLLECTOR_RUNTIME_POLICY",
     "DEFAULT_COLLECTOR_ENTRY_POINT_GROUP",
+    "DEFAULT_COLLECTOR_SANDBOX_BACKEND",
     "PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY",
+    "PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND",
+    "SUPPORTED_COLLECTOR_SANDBOX_BACKENDS",
     "BrowserHistoryCollector",
     "BrowserHistoryKind",
     "BrowserProfile",
@@ -72,6 +82,7 @@ __all__ = [
     "CollectorRegistryBuild",
     "CollectorRuntimeCapabilityProfile",
     "CollectorRuntimePolicy",
+    "CollectorSandboxBackend",
     "DevelopmentSourceCollector",
     "DocumentCollector",
     "DocumentKind",
@@ -86,6 +97,7 @@ __all__ = [
     "PhotoParserProvenance",
     "build_collector_registry",
     "collector_catalog_from_registry",
+    "collector_sandbox_backend_for_name",
     "discover_browser_profiles",
     "document_redaction_policy_from_config",
     "profiles_from_roots",

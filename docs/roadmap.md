@@ -190,11 +190,17 @@ The repository now has a durable event-first architecture:
    - The provenance HMAC key remains a transient child-only bootstrap value and is removed before plugin import; the capability matrix exposes the environment boundary so API, CLI, and desktop diagnostics match the runtime behavior.
    - Acceptance evidence: collector-discovery tests assert arbitrary parent environment secrets are omitted from both plugin import and `collect()`, while the child still receives Python import paths and the transient provenance key needed for child-side revalidation.
 
+23. **Collector sandbox backend selection and fail-closed requirement gate.**
+   - Sandbox backend selection now lives behind `chroniclex.collectors.sandbox` instead of being implicit in plugin discovery.
+   - API, CLI, and desktop collector catalogs expose `sandbox_backend`, backend availability, OS-enforcement status, whether OS sandboxing is required, and the failure reason when a trusted plugin cannot satisfy that requirement.
+   - `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` and CLI `--require-os-sandbox` leave trusted plugins catalog-visible but unloaded when the selected backend is only Python runtime guards.
+   - Acceptance evidence: collector-discovery tests prove the default `python_runtime_guards` backend cannot satisfy OS/container sandbox requirements, CLI catalog output reports the fail-closed sandbox gate, unknown backend names are rejected, and settings parse the sandbox requirement from environment.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
    - Signed provenance, subprocess execution, and Python runtime guards are implemented, but trusted plugins still run with the same OS user privileges as Chronicle X.
-   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init/distribution-metadata tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. The runtime capability matrix makes Python-guard and child-environment boundaries plus residual risks visible, but this is still local sidecar integrity plus Python monkeypatching and process-environment hardening rather than external publisher/registry trust or OS/container capability confinement.
+   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init/distribution-metadata tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. The runtime capability matrix, minimized child environment, and sandbox backend gate make Python-guard boundaries plus residual risks visible, but this is still local sidecar integrity plus Python monkeypatching and process-environment hardening rather than external publisher/registry trust or OS/container capability confinement.
    - Add process/container or platform-native permission enforcement and an external publisher trust model before encouraging arbitrary third-party collectors.
    - Future sandbox acceptance evidence: OS/container-sandboxed collectors have bounded filesystem/API capabilities enforced outside Python monkeypatches, package-manifest verification remains enforced, publisher/distribution provenance remains auditable, and failures are reported without compromising the host process.
 

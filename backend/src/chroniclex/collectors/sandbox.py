@@ -1,0 +1,84 @@
+"""Collector sandbox backend selection and catalog diagnostics.
+
+The current trusted-plugin executor is intentionally a guarded Python subprocess rather than an
+OS/container sandbox. This module gives the registry one place to decide whether the selected
+backend can satisfy a caller's sandbox requirements, and one catalog contract for reporting that
+decision through API, CLI, and UI surfaces.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from chroniclex.collectors.runtime_policy import (
+    PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+    CollectorRuntimePolicy,
+)
+
+DEFAULT_COLLECTOR_SANDBOX_BACKEND = "python_runtime_guards"
+
+
+@dataclass(frozen=True, slots=True)
+class CollectorSandboxBackend:
+    """Runtime backend selected for trusted collector plugin execution."""
+
+    name: str
+    execution_model: str
+    runtime_policy: CollectorRuntimePolicy
+    available: bool
+    os_enforced: bool
+    unavailable_reason: str | None = None
+
+    def validate_requirements(self, *, require_os_sandbox: bool) -> str | None:
+        """Return a fail-closed reason when this backend cannot satisfy requirements."""
+
+        if not self.available:
+            return (
+                self.unavailable_reason
+                or f"collector sandbox backend is unavailable: {self.name}"
+            )
+        if require_os_sandbox and not self.os_enforced:
+            return (
+                "collector plugin requires OS/container sandbox, but selected backend "
+                f"{self.name!r} is Python runtime guards only"
+            )
+        return None
+
+    def to_catalog_fields(self, *, require_os_sandbox: bool) -> dict[str, bool | str | None]:
+        """Return stable catalog diagnostics for API, CLI, and UI surfaces."""
+
+        return {
+            "sandbox_backend": self.name,
+            "sandbox_backend_available": self.available,
+            "sandbox_backend_os_enforced": self.os_enforced,
+            "sandbox_required": require_os_sandbox,
+            "sandbox_failure_reason": self.validate_requirements(
+                require_os_sandbox=require_os_sandbox
+            ),
+        }
+
+
+PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND = CollectorSandboxBackend(
+    name=DEFAULT_COLLECTOR_SANDBOX_BACKEND,
+    execution_model="isolated_subprocess",
+    runtime_policy=PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+    available=True,
+    os_enforced=False,
+)
+
+SUPPORTED_COLLECTOR_SANDBOX_BACKENDS = {
+    PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND.name: PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
+}
+
+
+def collector_sandbox_backend_for_name(name: str) -> CollectorSandboxBackend:
+    """Resolve a sandbox backend name and fail closed for unknown values."""
+
+    normalized_name = name.strip().lower()
+    try:
+        return SUPPORTED_COLLECTOR_SANDBOX_BACKENDS[normalized_name]
+    except KeyError as exc:
+        supported = ", ".join(sorted(SUPPORTED_COLLECTOR_SANDBOX_BACKENDS))
+        raise ValueError(
+            f"unsupported collector sandbox backend: {name!r}; supported backends: {supported}"
+        ) from exc

@@ -57,6 +57,34 @@ def test_settings_reads_and_normalizes_local_api_network_boundary(
     )
 
 
+def test_settings_reads_collector_sandbox_contract(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("CHRONICLEX_DB", str(tmp_path / "api.sqlite3"))
+    monkeypatch.setenv("CHRONICLEX_COLLECTOR_PLUGIN_SANDBOX_BACKEND", "python_runtime_guards")
+    monkeypatch.setenv("CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX", "true")
+
+    settings = Settings.from_environment()
+    plugin_config = settings.collector_plugin_config()
+
+    assert settings.collector_plugin_sandbox_backend == "python_runtime_guards"
+    assert settings.collector_plugin_require_os_sandbox is True
+    assert plugin_config.sandbox_backend_name == "python_runtime_guards"
+    assert plugin_config.require_os_sandbox is True
+
+
+def test_settings_rejects_invalid_collector_sandbox_boolean(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("CHRONICLEX_DB", str(tmp_path / "api.sqlite3"))
+    monkeypatch.setenv("CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX", "sometimes")
+
+    with pytest.raises(ValueError, match="CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX"):
+        Settings.from_environment()
+
+
 @pytest.mark.parametrize(
     "setting_overrides",
     [
