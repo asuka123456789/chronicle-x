@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata as importlib_metadata
 import json
 import sys
@@ -15,6 +16,7 @@ from chroniclex.collectors.discovery import (
 )
 from chroniclex.collectors.isolated import IsolatedCollectorError
 from chroniclex.collectors.provenance import (
+    COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
     CollectorPluginProvenanceError,
     load_collector_plugin_provenance,
     provenance_path_for_module,
@@ -149,6 +151,10 @@ def test_collector_discovery_exposes_signed_publisher_distribution_provenance(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    distribution_metadata_sha256 = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "2.4.0",
+    )
     module_path = _write_plugin_module(
         tmp_path,
         module_name="publisher_journal_plugin",
@@ -157,6 +163,7 @@ def test_collector_discovery_exposes_signed_publisher_distribution_provenance(
         schema_version=3,
         publisher_id="com.example.publisher",
         publisher_name="Example Publisher",
+        distribution_metadata_sha256=distribution_metadata_sha256,
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     entry_point = _plugin_entry_point(
@@ -190,6 +197,11 @@ def test_collector_discovery_exposes_signed_publisher_distribution_provenance(
     assert trusted_entry.distribution_version == "2.4.0"
     assert trusted_entry.distribution_channel == "python_entry_point"
     assert trusted_entry.distribution_origin == "installed_python_distribution"
+    assert trusted_entry.distribution_metadata_sha256 == distribution_metadata_sha256
+    assert (
+        trusted_entry.distribution_metadata_source
+        == "installed_python_distribution_metadata"
+    )
     assert trusted_entry.distribution_trust_scope == "local_sidecar_signed_statement"
     assert trusted_entry.publisher_statement_hmac_verified is True
     assert trusted_entry.publisher_identity_verified is False
@@ -211,6 +223,10 @@ def test_collector_discovery_rejects_signed_distribution_identity_mismatch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    distribution_metadata_sha256 = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "2.4.0",
+    )
     module_path = _write_plugin_module(
         tmp_path,
         module_name="distribution_mismatch_plugin",
@@ -221,6 +237,7 @@ def test_collector_discovery_rejects_signed_distribution_identity_mismatch(
         publisher_name="Example Publisher",
         distribution_name="signed-other-package",
         distribution_version="2.4.0",
+        distribution_metadata_sha256=distribution_metadata_sha256,
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     entry_point = _plugin_entry_point(
@@ -251,10 +268,59 @@ def test_collector_discovery_rejects_signed_distribution_identity_mismatch(
         registry_build.registry.get("journal_plugin")
 
 
+def test_collector_discovery_rejects_distribution_metadata_fingerprint_mismatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="distribution_metadata_mismatch_plugin",
+        package_name="trusted-journal-plugin",
+        package_version="2.4.0",
+        schema_version=3,
+        publisher_id="com.example.publisher",
+        publisher_name="Example Publisher",
+        distribution_metadata_sha256=_distribution_metadata_sha256(
+            "trusted-journal-plugin",
+            "9.9.9",
+        ),
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = _plugin_entry_point(
+        module_path,
+        distribution_name="trusted-journal-plugin",
+        distribution_version="2.4.0",
+    )
+
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+
+    trusted_entry = _catalog_entry(registry_build.catalog, "journal_plugin")
+    assert trusted_entry.loaded is False
+    assert trusted_entry.trusted is True
+    assert trusted_entry.provenance_verified is False
+    assert trusted_entry.load_error is not None
+    assert (
+        "provenance distribution_metadata_sha256 does not match entry point distribution"
+        in trusted_entry.load_error
+    )
+    with pytest.raises(KeyError):
+        registry_build.registry.get("journal_plugin")
+
+
 def test_collector_publisher_provenance_fields_are_signature_protected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    distribution_metadata_sha256 = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "2.4.0",
+    )
     module_path = _write_plugin_module(
         tmp_path,
         module_name="publisher_tampered_plugin",
@@ -263,6 +329,7 @@ def test_collector_publisher_provenance_fields_are_signature_protected(
         schema_version=3,
         publisher_id="com.example.publisher",
         publisher_name="Example Publisher",
+        distribution_metadata_sha256=distribution_metadata_sha256,
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     entry_point = _plugin_entry_point(
@@ -284,6 +351,7 @@ def test_collector_publisher_provenance_fields_are_signature_protected(
             signing_key=PROVENANCE_KEY,
             package_name="trusted-journal-plugin",
             package_version="2.4.0",
+            distribution_metadata_sha256=distribution_metadata_sha256,
         )
 
 
@@ -335,6 +403,11 @@ def test_v2_provenance_rejects_publisher_fields_even_when_resigned(
             "distribution_version": "1.0.0",
             "distribution_channel": "python_entry_point",
             "distribution_origin": "installed_python_distribution",
+            "distribution_metadata_sha256": _distribution_metadata_sha256(
+                "trusted-journal-plugin",
+                "1.0.0",
+            ),
+            "distribution_metadata_source": COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
             "publisher_trust_scope": "local_sidecar_signed_statement",
             "publisher_verification_source": "chroniclex_plugin_sidecar_hmac",
         }
@@ -754,6 +827,57 @@ def test_isolated_collector_revalidates_provenance_manifest_before_import(
         collector.collect(_plugin_context(tmp_path))
 
 
+def test_isolated_collector_revalidates_distribution_metadata_before_import(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    distribution_metadata_sha256 = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "2.4.0",
+    )
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="distribution_metadata_tampered_plugin",
+        package_name="trusted-journal-plugin",
+        package_version="2.4.0",
+        schema_version=3,
+        publisher_id="com.example.publisher",
+        publisher_name="Example Publisher",
+        distribution_metadata_sha256=distribution_metadata_sha256,
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = _plugin_entry_point(
+        module_path,
+        distribution_name="trusted-journal-plugin",
+        distribution_version="2.4.0",
+    )
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+    collector = registry_build.registry.get("journal_plugin")
+    provenance_path = provenance_path_for_module(module_path)
+    payload = json.loads(provenance_path.read_text(encoding="utf-8"))
+    payload["distribution_metadata_sha256"] = _distribution_metadata_sha256(
+        "trusted-journal-plugin",
+        "9.9.9",
+    )
+    payload["signature"] = sign_collector_plugin_manifest_payload(
+        payload,
+        signing_key=PROVENANCE_KEY,
+    )
+    provenance_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(
+        IsolatedCollectorError,
+        match="distribution_metadata_sha256 does not match",
+    ):
+        collector.collect(_plugin_context(tmp_path))
+
+
 def test_isolated_collector_removes_provenance_key_before_plugin_import(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -841,6 +965,21 @@ def _assert_sha256_hex(value: object) -> None:
     assert all(char in "0123456789abcdef" for char in value)
 
 
+def _distribution_metadata_sha256(name: str, version: str) -> str:
+    payload = {
+        "metadata": (("Name", name),),
+        "source": COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
+        "version": version,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _plugin_context(tmp_path: Path) -> object:
     from chroniclex.collectors import CollectionContext
 
@@ -920,6 +1059,7 @@ def _write_plugin_module(
     publisher_name: str | None = None,
     distribution_name: str | None = None,
     distribution_version: str | None = None,
+    distribution_metadata_sha256: str | None = None,
 ) -> Path:
     module_path = tmp_path / f"{module_name}.py"
     module_path.write_text(
@@ -936,6 +1076,7 @@ def _write_plugin_module(
         publisher_name=publisher_name,
         distribution_name=distribution_name,
         distribution_version=distribution_version,
+        distribution_metadata_sha256=distribution_metadata_sha256,
     )
     return module_path
 
@@ -956,6 +1097,8 @@ def _write_plugin_provenance(
     distribution_version: str | None = None,
     distribution_channel: str | None = None,
     distribution_origin: str | None = None,
+    distribution_metadata_sha256: str | None = None,
+    distribution_metadata_source: str | None = None,
 ) -> None:
     provenance_payload = signed_collector_plugin_manifest_payload(
         entry_point_group=entry_point_group,
@@ -975,6 +1118,8 @@ def _write_plugin_provenance(
         distribution_version=distribution_version,
         distribution_channel=distribution_channel,
         distribution_origin=distribution_origin,
+        distribution_metadata_sha256=distribution_metadata_sha256,
+        distribution_metadata_source=distribution_metadata_source,
         signing_key=PROVENANCE_KEY,
         schema_version=schema_version,
     )

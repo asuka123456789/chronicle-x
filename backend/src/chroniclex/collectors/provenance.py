@@ -31,6 +31,7 @@ COLLECTOR_PLUGIN_PROVENANCE_SCOPE_DISTRIBUTION = (
 COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE = "local_sidecar_signed_statement"
 COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE = "chroniclex_plugin_sidecar_hmac"
 COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION = "none"
+COLLECTOR_DISTRIBUTION_METADATA_SOURCE = "installed_python_distribution_metadata"
 COLLECTOR_PLUGIN_PUBLISHER_PROVENANCE_FIELDS = frozenset(
     {
         "publisher_id",
@@ -43,6 +44,8 @@ COLLECTOR_PLUGIN_PUBLISHER_PROVENANCE_FIELDS = frozenset(
         "publisher_verification_source",
         "provenance_scope",
         "external_verification",
+        "distribution_metadata_sha256",
+        "distribution_metadata_source",
     }
 )
 
@@ -82,6 +85,8 @@ class CollectorPublisherProvenance:
     distribution_version: str
     distribution_channel: str
     distribution_origin: str
+    distribution_metadata_sha256: str | None = None
+    distribution_metadata_source: str | None = None
     trust_scope: str = COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE
     verification_source: str = COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE
     external_verification: str = COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION
@@ -98,6 +103,8 @@ class CollectorPublisherProvenance:
             "distribution_version": self.distribution_version,
             "distribution_channel": self.distribution_channel,
             "distribution_origin": self.distribution_origin,
+            "distribution_metadata_sha256": self.distribution_metadata_sha256,
+            "distribution_metadata_source": self.distribution_metadata_source,
             "distribution_trust_scope": self.trust_scope,
             "distribution_verification_source": self.verification_source,
             "external_verification": self.external_verification,
@@ -196,6 +203,8 @@ def _publisher_catalog_dict(
         "distribution_version": None,
         "distribution_channel": None,
         "distribution_origin": None,
+        "distribution_metadata_sha256": None,
+        "distribution_metadata_source": None,
         "distribution_trust_scope": None,
         "distribution_verification_source": None,
         "external_verification": None,
@@ -208,6 +217,7 @@ def load_collector_plugin_provenance(
     signing_key: str | None,
     package_name: str | None,
     package_version: str | None,
+    distribution_metadata_sha256: str | None = None,
     manifest_path: Path | None = None,
 ) -> CollectorPluginProvenance:
     """Load and verify a sidecar collector plugin provenance manifest without importing code."""
@@ -270,6 +280,7 @@ def load_collector_plugin_provenance(
         schema_version=schema_version,
         package_name=package_name,
         package_version=package_version,
+        distribution_metadata_sha256=distribution_metadata_sha256,
     )
 
     return CollectorPluginProvenance(
@@ -440,6 +451,8 @@ def signed_collector_plugin_manifest_payload(
     distribution_version: str | None = None,
     distribution_channel: str | None = None,
     distribution_origin: str | None = None,
+    distribution_metadata_sha256: str | None = None,
+    distribution_metadata_source: str | None = None,
     signing_key: str,
     schema_version: int = 2,
 ) -> dict[str, Any]:
@@ -464,11 +477,22 @@ def signed_collector_plugin_manifest_payload(
             distribution_version,
             distribution_channel,
             distribution_origin,
+            distribution_metadata_sha256,
+            distribution_metadata_source,
         )
     )
     if schema_version < 3 and publisher_fields_supplied:
         raise CollectorPluginProvenanceError(
             "publisher/distribution provenance fields require schema_version >= 3"
+        )
+    if distribution_metadata_source is not None and distribution_metadata_sha256 is None:
+        raise CollectorPluginProvenanceError(
+            "distribution_metadata_source requires distribution_metadata_sha256"
+        )
+    if distribution_metadata_sha256 is not None:
+        distribution_metadata_sha256 = _sha256_hex(
+            distribution_metadata_sha256,
+            "distribution_metadata_sha256",
         )
 
     module_name = module_name_from_entry_point_value(entry_point_value)
@@ -508,6 +532,15 @@ def signed_collector_plugin_manifest_payload(
                 "distribution_channel": distribution_channel or "python_entry_point",
                 "distribution_origin": distribution_origin
                 or "installed_python_distribution",
+                "distribution_metadata_sha256": distribution_metadata_sha256,
+                "distribution_metadata_source": (
+                    distribution_metadata_source
+                    or (
+                        COLLECTOR_DISTRIBUTION_METADATA_SOURCE
+                        if distribution_metadata_sha256 is not None
+                        else None
+                    )
+                ),
                 "publisher_trust_scope": COLLECTOR_PUBLISHER_PROVENANCE_TRUST_SCOPE,
                 "publisher_verification_source": (
                     COLLECTOR_PUBLISHER_PROVENANCE_VERIFICATION_SOURCE
@@ -555,6 +588,22 @@ def _optional_str(value: object) -> str | None:
     return value
 
 
+def _sha256_hex(value: object, field: str) -> str:
+    if not isinstance(value, str):
+        raise CollectorPluginProvenanceError(f"provenance field {field} must be a string")
+    if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
+        raise CollectorPluginProvenanceError(
+            f"provenance field {field} must be a lowercase SHA-256 hex digest"
+        )
+    return value
+
+
+def _optional_sha256_hex(value: object, field: str) -> str | None:
+    if value is None:
+        return None
+    return _sha256_hex(value, field)
+
+
 def _int_field(payload: Mapping[str, Any], field: str) -> int:
     value = payload.get(field)
     if isinstance(value, bool) or not isinstance(value, int):
@@ -577,6 +626,7 @@ def _publisher_provenance_from_payload(
     schema_version: int,
     package_name: str | None,
     package_version: str | None,
+    distribution_metadata_sha256: str | None,
 ) -> CollectorPublisherProvenance | None:
     if schema_version < 3:
         if any(field in payload for field in COLLECTOR_PLUGIN_PUBLISHER_PROVENANCE_FIELDS):
@@ -605,6 +655,43 @@ def _publisher_provenance_from_payload(
         "external_verification",
         COLLECTOR_PUBLISHER_EXTERNAL_VERIFICATION,
     )
+    expected_distribution_metadata_sha256 = _optional_sha256_hex(
+        distribution_metadata_sha256,
+        "distribution_metadata_sha256",
+    )
+    signed_distribution_metadata_sha256 = _optional_sha256_hex(
+        payload.get("distribution_metadata_sha256"),
+        "distribution_metadata_sha256",
+    )
+    distribution_metadata_source = _optional_str(
+        payload.get("distribution_metadata_source")
+    )
+    if expected_distribution_metadata_sha256 is not None:
+        if signed_distribution_metadata_sha256 is None:
+            raise CollectorPluginProvenanceError(
+                "provenance distribution_metadata_sha256 is required when entry point "
+                "distribution metadata is available"
+            )
+        if signed_distribution_metadata_sha256 != expected_distribution_metadata_sha256:
+            raise CollectorPluginProvenanceError(
+                "provenance distribution_metadata_sha256 does not match entry point "
+                "distribution"
+            )
+        _require_equal(
+            payload,
+            "distribution_metadata_source",
+            COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
+        )
+        distribution_metadata_source = COLLECTOR_DISTRIBUTION_METADATA_SOURCE
+    elif signed_distribution_metadata_sha256 is not None:
+        if distribution_metadata_source is None:
+            raise CollectorPluginProvenanceError(
+                "distribution_metadata_source requires distribution_metadata_sha256"
+            )
+    elif distribution_metadata_source is not None:
+        raise CollectorPluginProvenanceError(
+            "distribution_metadata_source requires distribution_metadata_sha256"
+        )
     publisher_provenance = CollectorPublisherProvenance(
         publisher_id=_required_str(payload, "publisher_id"),
         publisher_name=_required_str(payload, "publisher_name"),
@@ -612,6 +699,8 @@ def _publisher_provenance_from_payload(
         distribution_version=_required_str(payload, "distribution_version"),
         distribution_channel=_required_str(payload, "distribution_channel"),
         distribution_origin=_required_str(payload, "distribution_origin"),
+        distribution_metadata_sha256=signed_distribution_metadata_sha256,
+        distribution_metadata_source=distribution_metadata_source,
     )
     if (
         package_name is not None

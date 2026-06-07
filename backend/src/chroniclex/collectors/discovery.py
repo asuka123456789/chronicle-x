@@ -17,7 +17,9 @@ collection.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata as importlib_metadata
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -34,7 +36,10 @@ from chroniclex.collectors.documents import DocumentCollector
 from chroniclex.collectors.filesystem import FileSystemCollector
 from chroniclex.collectors.isolated import IsolatedCollectorProxy
 from chroniclex.collectors.photo_exif import PhotoExifCollector
-from chroniclex.collectors.provenance import load_collector_plugin_provenance
+from chroniclex.collectors.provenance import (
+    COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
+    load_collector_plugin_provenance,
+)
 from chroniclex.collectors.runtime_policy import (
     BUILTIN_COLLECTOR_RUNTIME_POLICY,
     PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
@@ -119,6 +124,8 @@ class CollectorCatalogEntry:
     distribution_version: str | None = None
     distribution_channel: str | None = None
     distribution_origin: str | None = None
+    distribution_metadata_sha256: str | None = None
+    distribution_metadata_source: str | None = None
     distribution_trust_scope: str | None = None
     distribution_verification_source: str | None = None
     external_verification: str | None = None
@@ -174,6 +181,8 @@ class CollectorCatalogEntry:
             "distribution_version": self.distribution_version,
             "distribution_channel": self.distribution_channel,
             "distribution_origin": self.distribution_origin,
+            "distribution_metadata_sha256": self.distribution_metadata_sha256,
+            "distribution_metadata_source": self.distribution_metadata_source,
             "distribution_trust_scope": self.distribution_trust_scope,
             "distribution_verification_source": self.distribution_verification_source,
             "external_verification": self.external_verification,
@@ -280,6 +289,7 @@ def _catalog_entry_for_plugin(
     config: CollectorPluginConfig,
 ) -> _PluginLoadResult:
     package_name, package_version = _entry_point_distribution(entry_point)
+    distribution_metadata_sha256 = _entry_point_distribution_metadata_sha256(entry_point)
     trust_keys = _entry_point_trust_keys(entry_point, package_name)
     trusted = _matches_plugin_name(config.trusted_plugins, trust_keys)
     enabled = not _matches_plugin_name(config.disabled_plugins, trust_keys)
@@ -319,6 +329,7 @@ def _catalog_entry_for_plugin(
             signing_key=config.provenance_signing_key,
             package_name=package_name,
             package_version=package_version,
+            distribution_metadata_sha256=distribution_metadata_sha256,
         )
         manifest = provenance.collector_manifest()
         _validate_plugin_manifest(entry_point, manifest)
@@ -393,6 +404,12 @@ def _catalog_entry_for_plugin(
             ),
             distribution_origin=_optional_catalog_str(
                 provenance_catalog["distribution_origin"]
+            ),
+            distribution_metadata_sha256=_optional_catalog_str(
+                provenance_catalog["distribution_metadata_sha256"]
+            ),
+            distribution_metadata_source=_optional_catalog_str(
+                provenance_catalog["distribution_metadata_source"]
             ),
             distribution_trust_scope=_optional_catalog_str(
                 provenance_catalog["distribution_trust_scope"]
@@ -478,6 +495,8 @@ def _catalog_entry_from_collector(
     distribution_version: str | None = None,
     distribution_channel: str | None = None,
     distribution_origin: str | None = None,
+    distribution_metadata_sha256: str | None = None,
+    distribution_metadata_source: str | None = None,
     distribution_trust_scope: str | None = None,
     distribution_verification_source: str | None = None,
     external_verification: str | None = None,
@@ -524,6 +543,8 @@ def _catalog_entry_from_collector(
         distribution_version=distribution_version,
         distribution_channel=distribution_channel,
         distribution_origin=distribution_origin,
+        distribution_metadata_sha256=distribution_metadata_sha256,
+        distribution_metadata_source=distribution_metadata_source,
         distribution_trust_scope=distribution_trust_scope,
         distribution_verification_source=distribution_verification_source,
         external_verification=external_verification,
@@ -543,6 +564,37 @@ def _entry_point_distribution(
         str(package_name) if package_name else None,
         str(package_version) if package_version else None,
     )
+
+
+def _entry_point_distribution_metadata_sha256(
+    entry_point: importlib_metadata.EntryPoint,
+) -> str | None:
+    """Return a stable local fingerprint for installed distribution metadata."""
+
+    distribution = getattr(entry_point, "dist", None)
+    if distribution is None:
+        return None
+    metadata = getattr(distribution, "metadata", None)
+    package_version = getattr(distribution, "version", None)
+    metadata_items: tuple[tuple[str, str], ...] = ()
+    if metadata is not None:
+        metadata_items = tuple(
+            sorted((str(key), str(value)) for key, value in metadata.items())
+        )
+    if not metadata_items and package_version is None:
+        return None
+    payload = {
+        "metadata": metadata_items,
+        "source": COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
+        "version": str(package_version) if package_version else None,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _entry_point_trust_keys(

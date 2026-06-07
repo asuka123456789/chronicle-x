@@ -1,35 +1,57 @@
 # Chronicle X
 
-Chronicle X is a local-first platform for reconstructing a person's digital life from local artifacts. It turns files, projects, documents, browser traces, photos, and development activity into an explainable event graph that can power personal analytics, documentary-style narratives, semantic memory search, and a privacy-preserving digital twin.
+![CI](https://github.com/asuka123456789/chronicle-x/actions/workflows/ci.yml/badge.svg)
 
-This repository is being built as a durable open-source product foundation rather than a demo. The first implementation slice establishes the contracts that later collectors, graph algorithms, AI-assisted summarizers, and visual clients can evolve around without rewrites.
+> Local-first digital-life reconstruction: turn files, documents, browser history, photos, and development traces into an explainable event graph you can inspect, search, analyze, and cite.
 
-## Current product foundation
+Chronicle X is being built as a durable open-source product foundation, not a throwaway demo. The current slice focuses on the contracts that future collectors, graph algorithms, semantic memory, AI-assisted summaries, and desktop experiences can evolve around without rewriting the core.
 
-- Python backend package with immutable versioned event payloads, evidence tracking, confidence scoring, thread-safe in-memory event graph, built-in collectors plus trusted entry-point plugin discovery, filesystem collector, development-source collector, copy-before-read browser-history collector, bounded document-preview collector with configurable built-in redaction policies and parser provenance, opt-in photo geolocation metadata collector for JPEG/PNG/TIFF/HEIC/HEIF, deterministic life-chapter and project-dormancy detectors, auditable yearly timeline analytics, local semantic search backed by rebuildable persisted vector indexes and document-preview safety gates, deterministic citation-backed report generation, SQLAlchemy persistence with normalized graph/entity indexes, and repository-backed FastAPI API surface.
-- React + TypeScript + Electron + Tailwind application shell with native directory selection, scan progress polling, cooperative cancellation, browser profile approval before history collection, personal analytics timeline dashboard, local semantic search, normalized graph index browsing, citation-backed report generation, filtered/paginated event browsing, and evidence inspection for a local desktop product experience.
-- Architecture, collector, privacy, benchmark, and example documentation.
-- Automated backend tests, backend lint/typecheck, frontend lint/typecheck/build gates, Docker assets, and CI workflow.
+## What it does
 
-## Repository layout
+Chronicle X reads **explicitly selected local artifacts**, converts them into immutable evidence-backed `LifeEvent` records, and indexes those records into rebuildable graph, analytics, search, and report layers.
 
-```text
-backend/src/chroniclex/     Python backend domain, collectors, persistence, API, CLI
-backend/tests/              Backend regression tests
-frontend/                   React/Electron/Tailwind desktop shell
-docs/                       Architecture and operating documentation
-benchmarks/                 Repeatable performance harnesses
-.github/workflows/          CI gates
-.omx/                       Autonomous planning and execution state
+```mermaid
+flowchart LR
+  Roots["Explicit local roots"] --> Collectors["Collectors"]
+  Collectors --> Events["Versioned LifeEvent payloads"]
+  Events --> Store["SQLite repository"]
+  Store --> Graph["Graph/entity indexes"]
+  Store --> Analytics["Timeline analytics"]
+  Store --> Search["Local semantic search"]
+  Store --> Reports["Citation-backed reports"]
+  Graph --> Desktop["React + Electron desktop"]
+  Analytics --> Desktop
+  Search --> Desktop
+  Reports --> Desktop
 ```
 
-## Backend quick start
+## Current foundation
+
+| Area | What is already in place |
+| --- | --- |
+| Event model | Versioned immutable payloads, evidence tracking, confidence scoring, legacy v0 read adapters, and fail-closed future-version handling. |
+| Collectors | Filesystem metadata, development-source detection, copy-before-read browser history, bounded document previews, photo metadata/EXIF, plus trusted entry-point plugin discovery. |
+| Privacy controls | Metadata-only defaults, explicit roots, browser profile approval, document preview byte limits/redaction, GPS opt-in, warning/body separation, and cooperative cancellation. |
+| Plugin boundary | Entry-point discovery without import, signed `.chroniclex-plugin.json` sidecars, package-file SHA-256 manifests, schema v3 local publisher/distribution statements, installed distribution metadata fingerprints, isolated subprocess execution, child-side revalidation, and Python runtime guards. |
+| Derived intelligence | Deterministic life chapters, project dormancy signals, yearly timeline analytics, local semantic search with rebuildable vector rows, and citation-backed Markdown reports. |
+| Persistence/API | SQLAlchemy persistence, normalized graph/entity indexes, repository-backed FastAPI endpoints, and explicit health/rebuild surfaces for derived indexes. |
+| Desktop shell | React + TypeScript + Electron + Tailwind app with native directory selection, scan progress, cancellation, evidence inspection, graph browsing, analytics, semantic search, reports, and browser profile approval. |
+| Verification | Backend tests, ruff, mypy, frontend lint/typecheck/build gates, Docker assets, and GitHub Actions CI. |
+
+## Quick start
+
+### 1. Backend
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 python -m pytest
+```
+
+Try the CLI against the current repository:
+
+```powershell
 python -m chroniclex.cli scan-files --root .
 python -m chroniclex.cli scan-documents --root . --content-preview-bytes 512
 python -m chroniclex.cli scan-documents --root . --content-preview-bytes 512 --redaction-policy strict
@@ -42,12 +64,15 @@ python -m chroniclex.cli semantic-search --database .chroniclex/chroniclex.sqlit
 python -m chroniclex.cli semantic-index-health --database .chroniclex/chroniclex.sqlite3
 python -m chroniclex.cli semantic-index-rebuild --database .chroniclex/chroniclex.sqlite3
 python -m chroniclex.cli generate-report --database .chroniclex/chroniclex.sqlite3 --title "Local evidence report"
+```
+
+Run the API locally:
+
+```powershell
 uvicorn chroniclex.api.main:app --reload
 ```
 
-The collectors read local metadata by default and do not upload data. Persisted `LifeEvent` payloads include an explicit `schema_version`; old unversioned v0 rows are migrated through a tested local adapter at read time, while future unsupported versions are rejected rather than silently misread. Installed collector plugins are enumerated from Python entry-point metadata without importing untrusted code; trusted plugins also require a signed `.chroniclex-plugin.json` provenance sidecar, the `CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY` HMAC key, package-file SHA-256 verification, schema v3 local publisher/distribution statements when present, and isolated-subprocess execution with child-side revalidation before any plugin import. `CHRONICLEX_DISABLED_COLLECTOR_PLUGINS`/`--disable` prevents a trusted plugin from registering. This plugin boundary is not an OS sandbox: catalog fields expose `sandboxed: false`, same-user OS access with Python runtime guards, the current provenance scope of package-file hashes or package hashes plus local publisher/distribution statements, the signed package-file count, publisher/distribution provenance diagnostics including negative external-trust flags, and an aggregate package-manifest SHA-256 fingerprint. The child removes the HMAC key from its environment before plugin import, but this remains a local symmetric-key approval mechanism rather than a protected publisher identity boundary. During plugin `collect()`, common file APIs are guarded to explicit roots plus signed plugin package files, socket creation is denied, and common subprocess launch APIs are denied; native/captured-callable/lower-level OS bypasses remain outside that Python guard contract. Document content previews are disabled unless explicitly requested with a byte limit, capped per document, redacted before storage with a recorded `default`, `strict`, or selected built-in `custom` policy, and tagged with parser provenance for downstream embedding safeguards. Photo metadata collection supports JPEG, PNG, TIFF, and HEIC/HEIF through bounded built-in parsers that record provenance/read limits and stop before image bodies (`SOS`, `IDAT`, `mdat`, or TIFF strip/tile data). Photo GPS coordinates are omitted unless explicitly requested with `--include-geolocation` or the API equivalent. Chapter detection runs over already persisted events, stores source event IDs and deterministic boundary reasons (`time_gap`, `density_drop`, `project_transition`, `topic_transition`), and can be previewed without persistence. Project dormancy detection also reads only persisted events, records project source event IDs, latest-activity timestamps, recency thresholds, evidence kinds, reasons, and confidence, and uses cautious states such as `dormant` or `possibly_abandoned` instead of making opaque abandonment claims. Timeline analytics read only persisted event payloads, exclude inferred events by default, and keep yearly counts, project/interest labels, collector provenance, confidence, and source event IDs together for auditability. Semantic search also reads only persisted events, uses a no-dependency local hashing embedding provider by default, excludes inferred events unless requested, persists only rebuildable vector/hash/field/safety rows, and refuses to embed document previews unless redaction-before-storage, acceptable policy metadata, no custom regexes, parser provenance, and byte bounds are all recorded. `/search/semantic/index/health` and `/search/semantic/index/rebuild` expose the derived vector-index state without making it a second source of truth. Report generation likewise reads only persisted event payloads, excludes inferred events by default, emits citation-backed Markdown plus a `NarrativeGenerated` event, records confidence/omission controls, and quotes document preview snippets only when explicitly enabled and the preview gate passes. Normalized entity and relationship tables are rebuildable indexes over canonical event JSON; they support `/graph/index/health`, `/graph/entities`, entity event pages, and entity relationship pages without changing the event-first source-of-truth contract. Scans are explicit: a caller supplies roots or uses the standard local artifact roots described in `docs/collectors.md`.
-
-## Frontend quick start
+### 2. Frontend
 
 ```powershell
 cd frontend
@@ -57,21 +82,101 @@ npm run build
 npm run electron:dev
 ```
 
-The frontend is intentionally API-client driven so the Electron shell can remain local-first while still supporting a standalone browser development mode.
+The frontend is intentionally API-client driven: Electron provides the local desktop shell and native directory picker, while the renderer consumes the same local API surfaces that can be used in browser development mode.
 
-## Quality gates
+## Trust and privacy posture
+
+Chronicle X treats personal artifacts as sensitive by default.
+
+### Local-first collection
+
+- Collectors read local metadata by default and do **not** upload artifacts.
+- Scans are explicit: callers provide roots or choose the standard local artifact roots described in [`docs/collectors.md`](docs/collectors.md).
+- Hidden files and symlink traversal are disabled unless requested.
+- Warnings and progress counters avoid document bodies and image bytes.
+- Persisted events keep source URI, collector, observation time, confidence, metadata, entities, relationships, and privacy notes together so claims remain inspectable.
+
+### Document and photo boundaries
+
+- Document previews are disabled until the caller provides a byte limit.
+- Preview bytes are capped, redacted before storage, tagged with `default`, `strict`, or selected built-in `custom` policy metadata, and recorded with parser provenance.
+- Semantic search and report snippets refuse document previews unless the redaction/provenance/byte-bound gate passes.
+- Photo metadata parsing supports JPEG, PNG, TIFF, HEIC, and HEIF through bounded built-in parsers that stop before image bodies (`SOS`, `IDAT`, `mdat`, or TIFF strip/tile data).
+- Precise GPS coordinates are omitted unless `--include-geolocation` or the API equivalent is explicitly enabled.
+
+### Trusted collector plugins
+
+Installed plugin candidates are visible for audit, but they are not imported unless they pass the trusted-plugin flow:
+
+1. Enumerate Python entry-point metadata without importing untrusted packages.
+2. Require explicit trust through `CHRONICLEX_TRUSTED_COLLECTOR_PLUGINS` or CLI `--trust`.
+3. Require a signed `.chroniclex-plugin.json` sidecar and `CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY`.
+4. Verify entry-point group/name/value, package name/version when available, entry-module SHA-256, package-file SHA-256 manifest, and signed collector manifest preview fields.
+5. For schema v3 sidecars, verify local publisher/distribution statements and, when installed distribution metadata is available, the signed distribution metadata SHA-256 fingerprint.
+6. Register an `IsolatedCollectorProxy` in the main process instead of importing the plugin.
+7. Revalidate provenance in the child process before plugin import, then validate the runtime manifest against the signed manifest before collection.
+8. During `collect()`, apply Python runtime guards for common file APIs, socket creation, and common subprocess APIs.
+
+Important boundary statement:
+
+- This is **not** an OS sandbox.
+- Trusted plugins still run as the same OS user as Chronicle X.
+- The HMAC key is a local symmetric approval mechanism, not a protected publisher identity boundary.
+- Schema v3 publisher/distribution fields and distribution metadata fingerprints are local sidecar statements, not external CA, package-registry, or transparency-log attestations.
+- Catalog fields deliberately expose `sandboxed: false`, same-user host access, package-manifest fingerprints, publisher/distribution diagnostics, `publisher_identity_verified: false`, `external_registry_verified: false`, and `external_verification: "none"` so the UI cannot overstate trust.
+
+## Developer verification
+
+Run individual gates:
 
 ```powershell
 python -m pytest
 python -m ruff check backend/src backend/tests
 python -m mypy backend/src
-cd frontend; npm run lint; npm run typecheck; npm run build
+cd frontend
+npm run lint
+npm run typecheck
+npm run build
 ```
 
-Or run the unified local verifier from the repository root:
+Or run the unified verifier from the repository root:
 
 ```powershell
 .\scripts\verify.ps1
 ```
 
-The backend test suite is the authoritative verification for collector, graph, persistence, and API behavior. Frontend verification requires installing the Node dependencies declared in `frontend/package.json`; linting is TypeScript-aware so renderer and Electron source are checked instead of generated build output.
+The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json) and checks renderer/Electron TypeScript rather than generated build output.
+
+## Repository layout
+
+```text
+backend/src/chroniclex/     Python backend domain, collectors, persistence, API, CLI
+backend/tests/              Backend regression tests
+frontend/                   React/Electron/Tailwind desktop shell
+docs/                       Architecture, collector, privacy, examples, and roadmap docs
+benchmarks/                 Repeatable performance harnesses
+.github/workflows/          CI gates
+.omx/                       Autonomous planning and execution state
+```
+
+## Documentation map
+
+- [`docs/architecture.md`](docs/architecture.md) — system boundaries, event-first architecture, API and desktop structure.
+- [`docs/collectors.md`](docs/collectors.md) — built-in collectors, plugin lifecycle, trust diagnostics, and authoring contract.
+- [`docs/privacy-security.md`](docs/privacy-security.md) — privacy defaults, security risks, and engineering controls.
+- [`docs/examples.md`](docs/examples.md) — CLI/API examples for collection, search, reports, documents, and photos.
+- [`docs/roadmap.md`](docs/roadmap.md) — delivered foundation, hardening work, and next product problems.
+
+## Roadmap highlights
+
+Chronicle X has the local evidence pipeline in place. The next hard problems are deliberately not hidden behind marketing language:
+
+- OS-level or containerized collector capability enforcement before broad third-party collector distribution.
+- External publisher/registry trust if plugin provenance moves beyond local sidecar approval.
+- Richer personal knowledge modeling while preserving citation, confidence, and source-event boundaries.
+- Safer long-form narrative generation that never launders unsupported evidence into prose.
+- Desktop packaging and update flows that keep local-first security assumptions visible to users.
+
+---
+
+Chronicle X is for people who want a searchable, explainable memory of their digital life without handing raw artifacts to a remote service.

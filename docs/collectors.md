@@ -151,13 +151,15 @@ provenance verification, and process-isolated execution:
 4. Trust is necessary but not sufficient. Trusted plugins must also have a signed local provenance
    sidecar next to their entry module, using the suffix `.chroniclex-plugin.json`, and the runtime
    must know the HMAC key through `CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY`. Schema v3
-   sidecars also bind a local publisher/distribution statement to the same signature.
+   sidecars also bind a local publisher/distribution statement and, when available, the installed
+   Python distribution metadata fingerprint to the same signature.
 5. `CHRONICLEX_DISABLED_COLLECTOR_PLUGINS` or CLI `--disable` prevents registration even when a
    plugin is otherwise trusted and signed.
 6. The main process verifies the sidecar signature, entry-point group/name/value, package metadata
    when available, collector manifest preview fields, entry-module SHA-256, the signed
-   package-file SHA-256 manifest, and schema v3 publisher/distribution fields without importing
-   the plugin module or its parent package. If verification passes, the registry stores an
+   package-file SHA-256 manifest, and schema v3 publisher/distribution fields plus distribution
+   metadata SHA-256 fingerprint without importing the plugin module or its parent package. If
+   verification passes, the registry stores an
    `IsolatedCollectorProxy` instead of the plugin object.
 7. Plugin code imports and runs only in a child Python process. The child process repeats provenance
    and source-hash verification before import, then checks that the runtime `collector.manifest`
@@ -172,8 +174,9 @@ The catalog deliberately exposes `execution_model: "isolated_subprocess"`, `sand
 `provenance_scope`. Legacy schema v2 sidecars report `"package_file_sha256"`; schema v3 sidecars
 report `"package_file_sha256+local_publisher_distribution_statement"` and expose
 `publisher_id`, `publisher_name`, `distribution_name`, `distribution_version`,
-`distribution_channel`, `distribution_origin`, `distribution_trust_scope`,
-`distribution_verification_source`, `external_verification: "none"`,
+`distribution_channel`, `distribution_origin`, `distribution_metadata_sha256`,
+`distribution_metadata_source`, `distribution_trust_scope`, `distribution_verification_source`,
+`external_verification: "none"`,
 `publisher_statement_hmac_verified`, `publisher_identity_verified: false`, and
 `external_registry_verified: false`. Loaded signed plugins also expose `package_file_count` and
 `package_manifest_sha256` so the UI/API can show that verification covered a package-file manifest
@@ -188,12 +191,13 @@ current signed provenance binds the entry module plus package files under the pl
 excluding provenance sidecars and bytecode caches, so helper-module/package-init tampering is detected
 before child import. The child removes the HMAC key from its environment before importing plugin
 code, but the key remains a local symmetric-key approval mechanism rather than a protected publisher
-identity boundary. Schema v3 adds signed publisher/distribution metadata, but that metadata is a
-local sidecar statement verified by Chronicle X's HMAC key; it is not an external CA, package
-registry, or transparency-log attestation. A stronger future boundary should add OS/container-level
-filesystem/API capability enforcement and an external publisher trust model before arbitrary
-third-party collectors are encouraged; native extensions, captured imported callables, and
-lower-level OS APIs remain outside the Python guard contract.
+identity boundary. Schema v3 adds signed publisher/distribution metadata and a local installed
+distribution metadata fingerprint, but those fields are sidecar statements verified by Chronicle
+X's HMAC key; they are not an external CA, package registry, or transparency-log attestation. A
+stronger future boundary should add OS/container-level filesystem/API capability enforcement and an
+external publisher trust model before arbitrary third-party collectors are encouraged; native
+extensions, captured imported callables, and lower-level OS APIs remain outside the Python guard
+contract.
 
 ## Authoring contract
 

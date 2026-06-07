@@ -63,6 +63,17 @@ class IsolatedCollectorProxy:
             command.extend(("--package-name", self.provenance.package_name))
         if self.provenance.package_version is not None:
             command.extend(("--package-version", self.provenance.package_version))
+        publisher_provenance = self.provenance.publisher_provenance
+        if (
+            publisher_provenance is not None
+            and publisher_provenance.distribution_metadata_sha256 is not None
+        ):
+            command.extend(
+                (
+                    "--distribution-metadata-sha256",
+                    publisher_provenance.distribution_metadata_sha256,
+                )
+            )
         completed = subprocess.run(
             command,
             input=json.dumps(request, ensure_ascii=False),
@@ -121,6 +132,7 @@ def run_isolated_entry_point(
     request: dict[str, Any],
     package_name: str | None = None,
     package_version: str | None = None,
+    distribution_metadata_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Load a verified plugin in a child process and return its JSON-safe result."""
 
@@ -134,6 +146,7 @@ def run_isolated_entry_point(
         signing_key=signing_key,
         package_name=package_name,
         package_version=package_version,
+        distribution_metadata_sha256=distribution_metadata_sha256,
     )
     del signing_key
     collector = _load_collector(entry_point)
@@ -158,6 +171,7 @@ def main() -> None:
     parser.add_argument("--entry-point-value", required=True)
     parser.add_argument("--package-name", default=None)
     parser.add_argument("--package-version", default=None)
+    parser.add_argument("--distribution-metadata-sha256", default=None)
     args = parser.parse_args()
     request = json.loads(sys.stdin.read())
     payload = run_isolated_entry_point(
@@ -168,6 +182,7 @@ def main() -> None:
         request=request,
         package_name=args.package_name,
         package_version=args.package_version,
+        distribution_metadata_sha256=args.distribution_metadata_sha256,
     )
     print(json.dumps(payload, ensure_ascii=False))
 
