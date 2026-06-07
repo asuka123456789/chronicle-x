@@ -34,7 +34,7 @@ flowchart LR
 | Privacy controls | Metadata-only defaults, explicit roots, browser profile approval, document preview byte limits/redaction, GPS opt-in, warning/body separation, and cooperative cancellation. |
 | Plugin boundary | Entry-point discovery without import, signed `.chroniclex-plugin.json` sidecars, package-file SHA-256 manifests, schema v3 local publisher/distribution statements, installed distribution metadata fingerprints, isolated subprocess execution, child-side revalidation, and Python runtime guards. |
 | Derived intelligence | Deterministic life chapters, project dormancy signals, yearly timeline analytics, local semantic search with rebuildable vector rows, and citation-backed Markdown reports. |
-| Persistence/API | SQLAlchemy persistence, normalized graph/entity indexes, repository-backed FastAPI endpoints, and explicit health/rebuild surfaces for derived indexes. |
+| Persistence/API | SQLAlchemy persistence, normalized graph/entity indexes, repository-backed FastAPI endpoints, loopback Host/CORS guardrails, and explicit health/rebuild surfaces for derived indexes. |
 | Desktop shell | React + TypeScript + Electron + Tailwind app with native directory selection, scan progress, cancellation, evidence inspection, graph browsing, analytics, semantic search, reports, and browser profile approval. |
 | Verification | Backend tests, ruff, mypy, frontend lint/typecheck/build gates, Docker assets, and GitHub Actions CI. |
 
@@ -66,10 +66,16 @@ python -m chroniclex.cli semantic-index-rebuild --database .chroniclex/chronicle
 python -m chroniclex.cli generate-report --database .chroniclex/chroniclex.sqlite3 --title "Local evidence report"
 ```
 
-Run the API locally:
+Run the API locally through the checked launcher path:
 
 ```powershell
-uvicorn chroniclex.api.main:app --reload
+python -m chroniclex.cli serve-api --port 8000
+```
+
+For hot-reload development, keep the bind host explicit and loopback-only:
+
+```powershell
+uvicorn chroniclex.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ### 2. Frontend
@@ -95,6 +101,13 @@ Chronicle X treats personal artifacts as sensitive by default.
 - Hidden files and symlink traversal are disabled unless requested.
 - Warnings and progress counters avoid document bodies and image bytes.
 - Persisted events keep source URI, collector, observation time, confidence, metadata, entities, relationships, and privacy notes together so claims remain inspectable.
+
+### Local API boundary
+
+- The checked `chroniclex serve-api` launcher reads `CHRONICLEX_API_BIND_HOST` and fails closed for non-loopback hosts such as `0.0.0.0` or LAN/public addresses.
+- `create_app()` installs a local Host-header guard before route handling and CORS, so bad Host headers are rejected even for browser preflight requests.
+- Browser CORS is allowlisted to explicit loopback origins such as `http://127.0.0.1:5173`, `http://localhost:5173`, and `http://[::1]:5173`; wildcard, LAN/public, path, query, and fragment origins are rejected at settings load time.
+- CORS is not treated as a network access boundary. Bind packaged/local servers to loopback, keep allowed hosts exact, and widen the API only with a separate remote-sync threat model.
 
 ### Document and photo boundaries
 
@@ -145,7 +158,7 @@ Or run the unified verifier from the repository root:
 .\scripts\verify.ps1
 ```
 
-The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json) and checks renderer/Electron TypeScript rather than generated build output.
+The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, local API Host/CORS guardrails, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json) and checks renderer/Electron TypeScript rather than generated build output.
 
 ## Repository layout
 

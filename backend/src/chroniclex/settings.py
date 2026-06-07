@@ -10,6 +10,14 @@ from chroniclex.collectors.discovery import (
     DEFAULT_COLLECTOR_ENTRY_POINT_GROUP,
     CollectorPluginConfig,
 )
+from chroniclex.local_api_security import (
+    DEFAULT_API_ALLOWED_HOSTS,
+    DEFAULT_API_ALLOWED_ORIGINS,
+    DEFAULT_API_BIND_HOST,
+    normalize_allowed_hosts,
+    normalize_allowed_origins,
+    normalize_api_bind_host,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,11 +27,31 @@ class Settings:
     database_path: Path
     api_title: str = "Chronicle X Local API"
     api_version: str = "0.1.0"
+    api_bind_host: str = DEFAULT_API_BIND_HOST
+    api_allowed_hosts: tuple[str, ...] = DEFAULT_API_ALLOWED_HOSTS
+    api_allowed_origins: tuple[str, ...] = DEFAULT_API_ALLOWED_ORIGINS
     collector_plugin_entry_point_group: str = DEFAULT_COLLECTOR_ENTRY_POINT_GROUP
     trusted_collector_plugins: tuple[str, ...] = ()
     disabled_collector_plugins: tuple[str, ...] = ()
     collector_plugin_provenance_key: str | None = None
     collector_plugin_timeout_seconds: float = 30.0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "api_bind_host",
+            normalize_api_bind_host(self.api_bind_host),
+        )
+        object.__setattr__(
+            self,
+            "api_allowed_hosts",
+            normalize_allowed_hosts(self.api_allowed_hosts),
+        )
+        object.__setattr__(
+            self,
+            "api_allowed_origins",
+            normalize_allowed_origins(self.api_allowed_origins),
+        )
 
     @classmethod
     def from_environment(cls) -> Settings:
@@ -32,6 +60,18 @@ class Settings:
         )
         return cls(
             database_path=database_path,
+            api_bind_host=os.environ.get(
+                "CHRONICLEX_API_BIND_HOST",
+                DEFAULT_API_BIND_HOST,
+            ),
+            api_allowed_hosts=_csv_setting(
+                "CHRONICLEX_API_ALLOWED_HOSTS",
+                DEFAULT_API_ALLOWED_HOSTS,
+            ),
+            api_allowed_origins=_csv_setting(
+                "CHRONICLEX_API_ALLOWED_ORIGINS",
+                DEFAULT_API_ALLOWED_ORIGINS,
+            ),
             collector_plugin_entry_point_group=os.environ.get(
                 "CHRONICLEX_COLLECTOR_ENTRY_POINT_GROUP",
                 DEFAULT_COLLECTOR_ENTRY_POINT_GROUP,
@@ -56,6 +96,8 @@ class Settings:
         )
 
 
-def _csv_setting(name: str) -> tuple[str, ...]:
-    raw_value = os.environ.get(name, "")
+def _csv_setting(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
+    raw_value = os.environ.get(name)
+    if raw_value is None:
+        return default
     return tuple(part.strip() for part in raw_value.split(",") if part.strip())

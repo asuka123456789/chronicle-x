@@ -52,8 +52,16 @@ unregistered.
 
 ```powershell
 $env:CHRONICLEX_DB = "$PWD\.chroniclex\chroniclex.sqlite3"
+python -m chroniclex.cli serve-api --port 8000
+```
+
+For hot-reload development, use the same explicit loopback bind host:
+
+```powershell
 uvicorn chroniclex.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+Optional network-boundary environment variables are fail-closed: `CHRONICLEX_API_BIND_HOST` accepts only loopback hosts (`127.0.0.1`, `localhost`, or `::1`), `CHRONICLEX_API_ALLOWED_HOSTS` accepts exact loopback Host values plus `testserver` for tests, and `CHRONICLEX_API_ALLOWED_ORIGINS` accepts only explicit loopback `http(s)` origins with no path, query, fragment, wildcard, LAN, or public host.
 
 Then query:
 

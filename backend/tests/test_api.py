@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from time import sleep
 from urllib.parse import quote
 
+import pytest
 from chroniclex.api.jobs import ScanJobResult
 from chroniclex.api.main import create_app
 from chroniclex.domain.event_schema import CURRENT_LIFE_EVENT_SCHEMA_VERSION
@@ -24,6 +26,183 @@ from chroniclex.persistence.models import EventRecord
 from chroniclex.settings import Settings
 from fastapi.testclient import TestClient
 
+
+def test_settings_reads_and_normalizes_local_api_network_boundary(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("CHRONICLEX_DB", str(tmp_path / "api.sqlite3"))
+    monkeypatch.setenv("CHRONICLEX_API_BIND_HOST", "localhost")
+    monkeypatch.setenv(
+        "CHRONICLEX_API_ALLOWED_HOSTS",
+        "LOCALHOST,127.0.0.1,[::1]:8000,testserver",
+    )
+    monkeypatch.setenv(
+        "CHRONICLEX_API_ALLOWED_ORIGINS",
+        "http://LOCALHOST:5173/,http://[::1]:8000",
+    )
+
+    settings = Settings.from_environment()
+
+    assert settings.api_bind_host == "localhost"
+    assert settings.api_allowed_hosts == (
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "testserver",
+    )
+    assert settings.api_allowed_origins == (
+        "http://localhost:5173",
+        "http://[::1]:8000",
+    )
+
+
+@pytest.mark.parametrize(
+    "setting_overrides",
+    [
+        {"api_bind_host": "0.0.0.0"},
+        {"api_allowed_hosts": ("*",)},
+        {"api_allowed_hosts": ("192.168.1.10",)},
+        {"api_allowed_origins": ("*",)},
+        {"api_allowed_origins": ("http://example.com:5173",)},
+        {"api_allowed_origins": ("http://127.0.0.1:5173/path",)},
+    ],
+)
+def test_settings_rejects_non_local_api_network_boundaries(
+    setting_overrides,
+    tmp_path,
+) -> None:
+    with pytest.raises(ValueError, match="CHRONICLEX_API"):
+        Settings(database_path=tmp_path / "api.sqlite3", **setting_overrides)
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "testserver",
+        "127.0.0.1",
+        "127.0.0.1:8000",
+        "localhost",
+        "localhost:8000",
+        "[::1]",
+        "[::1]:8000",
+    ],
+)
+def test_api_accepts_allowed_local_host_headers(host, tmp_path) -> None:
+    with TestClient(create_app(Settings(database_path=tmp_path / "api.sqlite3"))) as client:
+        response = client.get("/health", headers={"Host": host})
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "evil.example",
+        "192.168.1.10:8000",
+        "0.0.0.0:8000",
+        "localhost.evil.example",
+        "127.0.0.1.evil.example",
+        "[::1]evil",
+    ],
+)
+def test_api_rejects_non_local_host_headers(host, tmp_path) -> None:
+    with TestClient(create_app(Settings(database_path=tmp_path / "api.sqlite3"))) as client:
+        response = client.get("/health", headers={"Host": host})
+
+    assert response.status_code == 400
+    assert response.text == "Invalid host header"
+
+
+def test_api_cors_allows_explicit_loopback_origins(tmp_path) -> None:
+    with TestClient(create_app(Settings(database_path=tmp_path / "api.sqlite3"))) as client:
+        response = client.options(
+            "/health",
+            headers={
+                "Host": "testserver",
+                "Origin": "http://127.0.0.1:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        ipv6_response = client.options(
+            "/health",
+            headers={
+                "Host": "[::1]:8000",
+                "Origin": "http://[::1]:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+    assert response.headers.get("access-control-allow-credentials") != "true"
+    assert ipv6_response.status_code == 200
+    assert ipv6_response.headers["access-control-allow-origin"] == "http://[::1]:5173"
+
+
+def test_api_cors_rejects_non_loopback_origins(tmp_path) -> None:
+    with TestClient(create_app(Settings(database_path=tmp_path / "api.sqlite3"))) as client:
+        response = client.options(
+            "/health",
+            headers={
+                "Host": "testserver",
+                "Origin": "http://evil.example:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_api_rejects_bad_host_before_cors_preflight(tmp_path) -> None:
+    with TestClient(create_app(Settings(database_path=tmp_path / "api.sqlite3"))) as client:
+        response = client.options(
+            "/health",
+            headers={
+                "Host": "evil.example",
+                "Origin": "http://127.0.0.1:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.text == "Invalid host header"
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cli_serve_api_uses_validated_loopback_bind_host(monkeypatch, tmp_path) -> None:
+    import chroniclex.cli as cli_module
+
+    calls = {}
+
+    def fake_run(app, *, host, port) -> None:
+        calls["host"] = host
+        calls["port"] = port
+        calls["database_path"] = app.state.settings.database_path
+
+    monkeypatch.setenv("CHRONICLEX_DB", str(tmp_path / "api.sqlite3"))
+    monkeypatch.setenv("CHRONICLEX_API_BIND_HOST", "localhost")
+    monkeypatch.setattr(sys, "argv", ["chroniclex", "serve-api", "--port", "8787"])
+    monkeypatch.setattr("uvicorn.run", fake_run)
+
+    cli_module.main()
+
+    assert calls == {
+        "host": "localhost",
+        "port": 8787,
+        "database_path": tmp_path / "api.sqlite3",
+    }
+
+
+def test_cli_serve_api_rejects_non_loopback_bind_host(monkeypatch, tmp_path) -> None:
+    import chroniclex.cli as cli_module
+
+    monkeypatch.setenv("CHRONICLEX_DB", str(tmp_path / "api.sqlite3"))
+    monkeypatch.setattr(sys, "argv", ["chroniclex", "serve-api", "--host", "0.0.0.0"])
+
+    with pytest.raises(SystemExit, match=r"serve-api: .*loopback"):
+        cli_module.main()
 
 def test_api_health_and_collector_manifest(tmp_path) -> None:
     client = TestClient(create_app(Settings(database_path=tmp_path / "api.sqlite3")))

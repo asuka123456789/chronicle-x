@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NoReturn
@@ -32,6 +33,7 @@ from chroniclex.inference import (
     ProjectDormancyDetectionConfig,
     ProjectDormancyDetector,
 )
+from chroniclex.local_api_security import normalize_api_bind_host
 from chroniclex.narrative import ReportGenerationConfig, ReportGenerator
 from chroniclex.persistence import (
     EventQuery,
@@ -50,6 +52,25 @@ def main() -> None:
         description="Chronicle X local collector CLI",
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
+
+    serve_api = subcommands.add_parser(
+        "serve-api",
+        help="Run the local FastAPI server on a validated loopback interface",
+    )
+    serve_api.add_argument(
+        "--host",
+        default=None,
+        help=(
+            "Loopback bind host; defaults to CHRONICLEX_API_BIND_HOST or 127.0.0.1. "
+            "Non-loopback values fail closed."
+        ),
+    )
+    serve_api.add_argument("--port", type=int, default=8000)
+    serve_api.add_argument(
+        "--database",
+        default=None,
+        help="SQLite database path; defaults to CHRONICLEX_DB or .chroniclex/chroniclex.sqlite3",
+    )
 
     collectors = subcommands.add_parser(
         "collectors",
@@ -333,6 +354,9 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    if args.command == "serve-api":
+        _serve_api(args)
+        return
     if args.command == "collectors":
         _print_json(_collector_catalog_payload(args))
         return
@@ -425,6 +449,27 @@ def main() -> None:
             "warnings": list(result.warnings),
             "stats": result.stats,
         }
+    )
+
+
+def _serve_api(args: argparse.Namespace) -> None:
+    try:
+        settings = Settings.from_environment()
+        if args.database is not None:
+            settings = replace(settings, database_path=Path(args.database))
+        if args.host is not None:
+            settings = replace(settings, api_bind_host=normalize_api_bind_host(args.host))
+    except ValueError as exc:
+        raise SystemExit(f"serve-api: {exc}") from exc
+
+    import uvicorn
+
+    from chroniclex.api.main import create_app
+
+    uvicorn.run(
+        create_app(settings),
+        host=settings.api_bind_host,
+        port=args.port,
     )
 
 

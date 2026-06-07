@@ -35,6 +35,7 @@ from chroniclex.inference import (
     ProjectDormancyDetector,
 )
 from chroniclex.ingestion import IngestionService
+from chroniclex.local_api_security import configure_local_api_security
 from chroniclex.narrative import ReportGenerationConfig, ReportGenerator
 from chroniclex.persistence import (
     EventQuery,
@@ -378,6 +379,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=resolved_settings.api_version,
         description="Local-first API for digital life reconstruction.",
         lifespan=lifespan,
+    )
+    configure_local_api_security(
+        api,
+        allowed_hosts=resolved_settings.api_allowed_hosts,
+        allowed_origins=resolved_settings.api_allowed_origins,
     )
     api.state.settings = resolved_settings
     api.state.repository = repository

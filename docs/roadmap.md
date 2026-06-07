@@ -167,6 +167,12 @@ The repository now has a durable event-first architecture:
    - During plugin `collect()`, the child process applies Python runtime guards that constrain common file APIs to explicit roots plus signed package files, deny socket creation, and deny common subprocess launch APIs.
    - Acceptance evidence: collector-discovery tests cover unsigned/trusted failure, trusted signed API/CLI execution, disabled plugins, dotted-module parent-package non-import in the main process, schema v2 compatibility, schema v2 publisher-field confusion rejection, schema v3 publisher/distribution catalog fields, signed distribution mismatch rejection, distribution metadata fingerprint mismatch rejection, publisher-field signature tamper rejection, child-side HMAC-key environment removal before plugin import, child-side entry-module/provenance/helper-file/package-init/distribution-metadata tamper rejection before import, runtime manifest mismatch rejection, explicit-root file access, out-of-root file rejection, network rejection, and subprocess rejection.
 
+19. **Local API binding and CORS policy.**
+   - `Settings` now validates local API bind hosts, Host-header allowlists, and CORS origins as loopback-only values, including bracketed IPv6 loopback origins where applicable.
+   - `create_app()` installs local Host-header enforcement outside CORS, so invalid Host headers are rejected before route handlers or browser preflight responses can expose local API metadata.
+   - `chroniclex serve-api` and the backend Docker default bind Uvicorn to `127.0.0.1`; non-loopback bind-host attempts fail closed.
+   - Acceptance evidence: API tests cover allowed/rejected Host headers, bad Host rejection before CORS preflight, allowed loopback CORS origins, rejected non-loopback origins, settings normalization/rejection, and CLI loopback bind-host enforcement.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
@@ -198,31 +204,27 @@ The repository now has a durable event-first architecture:
 
 ## Security and privacy risks to resolve
 
-1. **Local API binding and CORS policy.**
-   - Bind packaged API to loopback only and restrict allowed origins.
-   - Acceptance evidence: tests prove non-loopback origins are rejected where applicable.
-
-2. **Browser history expansion must preserve live-profile safety.**
+1. **Browser history expansion must preserve live-profile safety.**
    - Copy-before-read and per-browser profile detection are implemented for URL history metadata.
    - Future expansion must not read cookies, sessions, passwords, cache bodies, or active SQLite handles.
    - Acceptance evidence: tests for each added browser/profile schema prove copy-before-read remains mandatory and lock/copy failures produce warnings.
 
-3. **Future embedding providers must preserve preview leakage controls.**
+2. **Future embedding providers must preserve preview leakage controls.**
    - Bounded previews, configurable built-in redaction policies, parser provenance, warning/body separation, semantic-search preview gates, and persisted vector rows that omit raw indexed text are implemented for initial formats.
    - Any future ONNX, llama.cpp, or remote-sync-adjacent embedding path must keep the same gate contract and prove preview bodies cannot leak into logs, vector-index rows, or analytics summaries.
    - Acceptance evidence: tests prove every provider path checks redaction policy/provenance before embedding and persisted rows/logs remain preview-free.
 
-4. **Future photo metadata expansion must preserve geolocation and image-body boundaries.**
+3. **Future photo metadata expansion must preserve geolocation and image-body boundaries.**
    - JPEG/PNG/TIFF/HEIC/HEIF support now records GPS presence but withholds precise coordinates unless opted in.
    - Future maker-note, thumbnail, RAW, or sidecar support must not expose location-like metadata or image bytes without explicit capability review and parser-provenance updates.
    - Acceptance evidence: tests prove each photo parser stores precise location only when geolocation is enabled and stops before its declared image-body boundary.
 
-5. **Future narrative expansion must preserve the report citation boundary.**
+4. **Future narrative expansion must preserve the report citation boundary.**
    - Initial deterministic report generation cites source events, records omissions, and gates preview snippets.
    - Any future LLM, richer documentary, export, or remote-sync-adjacent narrative path must preserve source IDs, confidence, omission records, generator configuration, and preview gates rather than summarizing from raw artifacts.
    - Acceptance evidence: tests prove every narrative/export path cites source events, respects document preview redaction provenance, and exposes confidence plus omission controls.
 
-6. **Packaged Electron security checklist remains incomplete.**
+5. **Packaged Electron security checklist remains incomplete.**
    - Permission request handlers and a narrow preload bridge are in place.
    - Add CSP headers, packaged-build checks, and automated assertions for navigation/preload invariants.
    - Acceptance evidence: automated checks assert `nodeIntegration: false`, `contextIsolation: true`, denied renderer permissions, restricted navigation, and no broad preload bridge.

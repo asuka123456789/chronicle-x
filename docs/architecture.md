@@ -172,6 +172,8 @@ Persisted semantic vectors follow the same derived-index rule. `semantic_vector_
 
 The local API is repository-backed on startup. `create_app()` resolves `Settings`, creates the SQLite schema if needed, opens an `EventRepository`, and rehydrates the in-memory `EventGraph` from persisted events in chronological order. Collector ingestion writes events to the repository before updating the graph so a failed persistence write cannot leave the API graph claiming events that were not durably recorded.
 
+The local API network boundary is centralized before route registration. `Settings` validates `CHRONICLEX_API_BIND_HOST`, `CHRONICLEX_API_ALLOWED_HOSTS`, and `CHRONICLEX_API_ALLOWED_ORIGINS` as loopback-only values; `configure_local_api_security()` installs a Host-header guard outside CORS so invalid Host headers fail even on preflight requests; and the checked `chroniclex serve-api` launcher passes the normalized loopback bind host to Uvicorn. This preserves the architectural distinction between bind host as the network boundary, Host-header validation as request-shape hardening, and CORS as a browser origin-sharing rule.
+
 Event browsing uses a repository-level `EventQuery` contract for bounded pagination and filters on event type, collector, source URI substring, confidence, and occurred-at range. Keeping this query object in the persistence boundary avoids duplicating filter semantics between API and UI code, and gives future normalized indexes a single mapping point.
 
 Chapter and project-dormancy detection currently read bounded event windows through the same repository query path. Persisted inferred events are idempotent because their stable IDs derive from source event IDs, relevant activity/time bounds, inferred state, and detector configuration. Preview mode returns the same payloads without writing them to the repository or graph.
@@ -184,7 +186,7 @@ Report generation also uses the repository query path and returns a derived resp
 
 ## API strategy
 
-The FastAPI surface is local-client oriented:
+The FastAPI surface is local-client oriented. It should be launched through `chroniclex serve-api` or an explicit loopback Uvicorn bind (`--host 127.0.0.1`); `0.0.0.0`, LAN hosts, public hosts, and wildcard CORS are intentionally rejected by default. The route set is:
 
 - `/health` verifies the local service.
 - `/collectors` returns collector capability and safety metadata.
