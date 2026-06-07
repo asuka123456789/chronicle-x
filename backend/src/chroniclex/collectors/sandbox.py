@@ -29,6 +29,29 @@ class CollectorSandboxBackend:
     os_enforced: bool
     unavailable_reason: str | None = None
 
+    def __post_init__(self) -> None:
+        """Normalize and validate backend metadata before it reaches catalog surfaces."""
+
+        normalized_name = self.name.strip().lower()
+        if not normalized_name:
+            raise ValueError("collector sandbox backend name must not be empty")
+        object.__setattr__(self, "name", normalized_name)
+
+        if self.os_enforced and not self.runtime_policy.sandboxed:
+            raise ValueError(
+                f"collector sandbox backend {self.name!r} cannot report OS enforcement "
+                "while its runtime policy is not cataloged as sandboxed"
+            )
+        if self.available and self.unavailable_reason is not None:
+            raise ValueError(
+                f"collector sandbox backend {self.name!r} cannot be both available "
+                "and have an unavailable reason"
+            )
+        if self.unavailable_reason is not None and not self.unavailable_reason.strip():
+            raise ValueError(
+                f"collector sandbox backend {self.name!r} unavailable reason must not be empty"
+            )
+
     def validate_requirements(self, *, require_os_sandbox: bool) -> str | None:
         """Return a fail-closed reason when this backend cannot satisfy requirements."""
 
