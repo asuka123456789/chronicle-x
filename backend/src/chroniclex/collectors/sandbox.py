@@ -19,6 +19,17 @@ DEFAULT_COLLECTOR_SANDBOX_BACKEND = "python_runtime_guards"
 
 
 @dataclass(frozen=True, slots=True)
+class CollectorSandboxLaunchSpec:
+    """Subprocess launch contract produced by a collector sandbox backend."""
+
+    backend_name: str
+    execution_model: str
+    runtime_policy_name: str
+    os_enforced: bool
+    child_arguments: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CollectorSandboxBackend:
     """Runtime backend selected for trusted collector plugin execution."""
 
@@ -37,6 +48,10 @@ class CollectorSandboxBackend:
             raise ValueError("collector sandbox backend name must not be empty")
         object.__setattr__(self, "name", normalized_name)
 
+        if not self.execution_model.strip():
+            raise ValueError(
+                f"collector sandbox backend {self.name!r} execution model must not be empty"
+            )
         if self.os_enforced and not self.runtime_policy.sandboxed:
             raise ValueError(
                 f"collector sandbox backend {self.name!r} cannot report OS enforcement "
@@ -79,6 +94,17 @@ class CollectorSandboxBackend:
                 require_os_sandbox=require_os_sandbox
             ),
         }
+
+    def child_launch_spec(self) -> CollectorSandboxLaunchSpec:
+        """Return the child-process launch contract for this backend."""
+
+        return CollectorSandboxLaunchSpec(
+            backend_name=self.name,
+            execution_model=self.execution_model,
+            runtime_policy_name=self.runtime_policy.name,
+            os_enforced=self.os_enforced,
+            child_arguments=("--runtime-policy", self.runtime_policy.name),
+        )
 
 
 PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND = CollectorSandboxBackend(

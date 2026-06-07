@@ -26,6 +26,10 @@ from chroniclex.collectors.runtime_policy import (
     collector_runtime_policy_for_name,
     enforce_collector_runtime_policy,
 )
+from chroniclex.collectors.sandbox import (
+    PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
+    CollectorSandboxBackend,
+)
 from chroniclex.domain.events import LifeEvent
 
 PROVENANCE_KEY_ENV = "CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY"
@@ -71,14 +75,25 @@ class IsolatedCollectorProxy:
     provenance: CollectorPluginProvenance
     signing_key: str
     timeout_seconds: float = 30.0
-    runtime_policy: CollectorRuntimePolicy = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
+    sandbox_backend: CollectorSandboxBackend = PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND
 
     @property
     def manifest(self) -> CollectorManifest:
         return self.provenance.collector_manifest()
 
+    @property
+    def runtime_policy(self) -> CollectorRuntimePolicy:
+        return self.sandbox_backend.runtime_policy
+
     def collect(self, context: CollectionContext) -> CollectionResult:
+        sandbox_failure_reason = self.sandbox_backend.validate_requirements(
+            require_os_sandbox=False
+        )
+        if sandbox_failure_reason is not None:
+            raise IsolatedCollectorError(sandbox_failure_reason)
+
         request = _context_to_payload(context)
+        launch_spec = self.sandbox_backend.child_launch_spec()
         command = [
             sys.executable,
             "-m",
@@ -89,8 +104,7 @@ class IsolatedCollectorProxy:
             self.provenance.entry_point_name,
             "--entry-point-value",
             self.provenance.entry_point_value,
-            "--runtime-policy",
-            self.runtime_policy.name,
+            *launch_spec.child_arguments,
         ]
         if self.provenance.package_name is not None:
             command.extend(("--package-name", self.provenance.package_name))

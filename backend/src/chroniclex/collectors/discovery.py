@@ -449,7 +449,7 @@ def _catalog_entry_for_plugin(
         provenance=provenance,
         signing_key=config.provenance_signing_key or "",
         timeout_seconds=config.isolated_timeout_seconds,
-        runtime_policy=sandbox_backend.runtime_policy,
+        sandbox_backend=sandbox_backend,
     )
     provenance_catalog = provenance.to_catalog_dict()
     return _PluginLoadResult(

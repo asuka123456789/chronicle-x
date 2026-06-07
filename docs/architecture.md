@@ -160,9 +160,12 @@ derive from the same policy object so future OS/container sandbox work can repla
 backend without letting CLI/API/UI diagnostics drift from the actual boundary. The selected runtime
 policy is passed explicitly from the sandbox backend into the `IsolatedCollectorProxy`, through the
 child runner CLI, and into `enforce_collector_runtime_policy()`; unknown policy names fail closed
-before plugin import. The matrix is descriptive, not aspirational: a future sandbox backend must
-replace the residual risks with tested OS/container enforcement evidence instead of merely renaming
-fields or setting `sandboxed: true`.
+before plugin import. The proxy receives a `CollectorSandboxBackend`, not only a raw runtime-policy
+name, and asks that backend for a `CollectorSandboxLaunchSpec` before building the child command.
+That keeps backend-specific child arguments behind the sandbox contract instead of scattering them
+through the proxy. The matrix is descriptive, not aspirational: a future sandbox backend must replace
+the residual risks with tested OS/container enforcement evidence instead of merely renaming fields or
+setting `sandboxed: true`.
 
 Sandbox backend selection is a separate fail-closed contract in `chroniclex.collectors.sandbox`.
 The current `python_runtime_guards` backend is available and auditable, but it is explicitly marked

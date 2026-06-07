@@ -8,6 +8,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+import chroniclex.collectors.isolated as isolated_module
 import pytest
 from chroniclex import cli as cli_module
 from chroniclex.api.main import create_app
@@ -180,6 +181,70 @@ def test_isolated_child_rejects_unknown_runtime_policy_before_plugin_import() ->
             request={},
             runtime_policy_name="future_policy_without_child_enforcement",
         )
+
+
+def test_isolated_proxy_builds_child_command_from_sandbox_backend_launch_spec(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module_path = _write_plugin_module(tmp_path, module_name="launch_spec_plugin")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = importlib_metadata.EntryPoint(
+        name="journal_plugin",
+        value=f"{module_path.stem}:make_collector",
+        group="chroniclex.collectors",
+    )
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+    collector = registry_build.registry.get("journal_plugin")
+    assert isinstance(collector, IsolatedCollectorProxy)
+
+    captured_command: list[str] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> object:
+        captured_command.extend(command)
+        env = kwargs.get("env")
+        assert isinstance(env, dict)
+        assert "CHRONICLEX_UNRELATED_SECRET" not in env
+        return type(
+            "CompletedProcess",
+            (),
+            {
+                "returncode": 0,
+                "stdout": json.dumps(
+                    {
+                        "collector_name": "journal_plugin",
+                        "started_at": "2024-01-01T00:00:00+00:00",
+                        "finished_at": "2024-01-01T00:00:00+00:00",
+                        "events": [],
+                        "warnings": [],
+                        "stats": {},
+                    }
+                ),
+                "stderr": "",
+            },
+        )()
+
+    monkeypatch.setenv("CHRONICLEX_UNRELATED_SECRET", "must-not-cross")
+    monkeypatch.setattr(isolated_module.subprocess, "run", fake_run)
+
+    result = collector.collect(_plugin_context(tmp_path))
+
+    assert result.collector_name == "journal_plugin"
+    launch_spec = collector.sandbox_backend.child_launch_spec()
+    assert launch_spec.child_arguments == (
+        "--runtime-policy",
+        PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name,
+    )
+    runtime_policy_index = captured_command.index("--runtime-policy")
+    assert captured_command[runtime_policy_index : runtime_policy_index + 2] == list(
+        launch_spec.child_arguments
+    )
 
 
 def test_collector_discovery_requires_os_sandbox_before_loading_trusted_plugins(

@@ -201,6 +201,11 @@ The repository now has a durable event-first architecture:
    - The isolated child resolves the requested policy before plugin import, so future backend additions cannot show one runtime policy in the catalog while executing another.
    - Acceptance evidence: runtime-policy tests lock explicit resolution and unknown-policy rejection; collector-discovery tests assert trusted plugin proxies receive the Python-guard policy selected by the backend and that child execution rejects unknown runtime policies before import.
 
+25. **Collector sandbox backends own child launch arguments.**
+   - `CollectorSandboxBackend` now produces a `CollectorSandboxLaunchSpec` that names the backend, execution model, runtime policy, OS-enforcement status, and child runner arguments.
+   - `IsolatedCollectorProxy` stores the selected backend and asks it for launch arguments rather than hard-coding backend-specific child flags beside subprocess execution.
+   - Acceptance evidence: sandbox tests lock the Python-guard backend launch spec; collector-discovery tests capture the isolated child command and prove the `--runtime-policy` argument comes from the backend launch spec while the child environment remains allowlisted.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**

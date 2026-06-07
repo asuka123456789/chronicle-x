@@ -58,6 +58,7 @@ from chroniclex.collectors.sandbox import (
     PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
     SUPPORTED_COLLECTOR_SANDBOX_BACKENDS,
     CollectorSandboxBackend,
+    CollectorSandboxLaunchSpec,
     collector_sandbox_backend_for_name,
 )
 
@@ -86,6 +87,7 @@ __all__ = [
     "CollectorRuntimeCapabilityProfile",
     "CollectorRuntimePolicy",
     "CollectorSandboxBackend",
+    "CollectorSandboxLaunchSpec",
     "DevelopmentSourceCollector",
     "DocumentCollector",
     "DocumentKind",
