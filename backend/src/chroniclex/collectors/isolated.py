@@ -20,7 +20,12 @@ from chroniclex.collectors.provenance import (
     distribution_metadata_sha256_for_distribution,
     load_collector_plugin_provenance,
 )
-from chroniclex.collectors.runtime_policy import enforce_collector_runtime_policy
+from chroniclex.collectors.runtime_policy import (
+    PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+    CollectorRuntimePolicy,
+    collector_runtime_policy_for_name,
+    enforce_collector_runtime_policy,
+)
 from chroniclex.domain.events import LifeEvent
 
 PROVENANCE_KEY_ENV = "CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY"
@@ -66,6 +71,7 @@ class IsolatedCollectorProxy:
     provenance: CollectorPluginProvenance
     signing_key: str
     timeout_seconds: float = 30.0
+    runtime_policy: CollectorRuntimePolicy = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
 
     @property
     def manifest(self) -> CollectorManifest:
@@ -83,6 +89,8 @@ class IsolatedCollectorProxy:
             self.provenance.entry_point_name,
             "--entry-point-value",
             self.provenance.entry_point_value,
+            "--runtime-policy",
+            self.runtime_policy.name,
         ]
         if self.provenance.package_name is not None:
             command.extend(("--package-name", self.provenance.package_name))
@@ -169,12 +177,14 @@ def run_isolated_entry_point(
     entry_point_value: str,
     signing_key: str,
     request: dict[str, Any],
+    runtime_policy_name: str = PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name,
     package_name: str | None = None,
     package_version: str | None = None,
     distribution_metadata_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Load a verified plugin in a child process and return its JSON-safe result."""
 
+    runtime_policy = collector_runtime_policy_for_name(runtime_policy_name)
     entry_point = _RuntimeEntryPoint(
         name=entry_point_name,
         value=entry_point_value,
@@ -195,7 +205,7 @@ def run_isolated_entry_point(
     collector = _load_collector(entry_point)
     _validate_runtime_manifest(provenance, collector.manifest)
     context = _context_from_payload(request)
-    with enforce_collector_runtime_policy(provenance, context):
+    with enforce_collector_runtime_policy(provenance, context, policy=runtime_policy):
         result = collector.collect(context)
     return {
         "collector_name": result.collector_name,
@@ -239,6 +249,11 @@ def main() -> None:
     parser.add_argument("--entry-point-group", required=True)
     parser.add_argument("--entry-point-name", required=True)
     parser.add_argument("--entry-point-value", required=True)
+    parser.add_argument(
+        "--runtime-policy",
+        default=PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name,
+        help="Collector runtime policy contract to enforce in the child process",
+    )
     parser.add_argument("--package-name", default=None)
     parser.add_argument("--package-version", default=None)
     parser.add_argument("--distribution-metadata-sha256", default=None)
@@ -250,6 +265,7 @@ def main() -> None:
         entry_point_value=args.entry_point_value,
         signing_key=_pop_provenance_signing_key(parser),
         request=request,
+        runtime_policy_name=args.runtime_policy,
         package_name=args.package_name,
         package_version=args.package_version,
         distribution_metadata_sha256=args.distribution_metadata_sha256,

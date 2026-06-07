@@ -8,6 +8,7 @@ from chroniclex.collectors.runtime_policy import (
     PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
     CollectorRuntimeCapabilityProfile,
     CollectorRuntimePolicy,
+    collector_runtime_policy_for_name,
     enforce_collector_runtime_policy,
 )
 
@@ -94,6 +95,18 @@ def test_plugin_runtime_policy_catalog_fields_are_stable() -> None:
         "socket_creation",
         "subprocess_launch",
     )
+
+
+def test_runtime_policy_resolution_is_explicit_and_fail_closed() -> None:
+    assert (
+        collector_runtime_policy_for_name(
+            " EXPLICIT_ROOTS_AND_SIGNED_PACKAGE_FILES_NO_NETWORK_NO_SUBPROCESS "
+        )
+        is PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
+    )
+
+    with pytest.raises(ValueError, match="unsupported collector runtime policy"):
+        collector_runtime_policy_for_name("future_policy_without_enforcement")
 
 
 def test_runtime_policy_enforcement_fails_closed_for_unknown_policy() -> None:

@@ -18,8 +18,10 @@ from chroniclex.collectors.discovery import (
 from chroniclex.collectors.isolated import (
     PROVENANCE_KEY_ENV,
     IsolatedCollectorError,
+    IsolatedCollectorProxy,
     _subprocess_environment,
     _verified_distribution_metadata_sha256,
+    run_isolated_entry_point,
 )
 from chroniclex.collectors.provenance import (
     COLLECTOR_DISTRIBUTION_METADATA_SOURCE,
@@ -29,6 +31,7 @@ from chroniclex.collectors.provenance import (
     sign_collector_plugin_manifest_payload,
     signed_collector_plugin_manifest_payload,
 )
+from chroniclex.collectors.runtime_policy import PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
 from chroniclex.settings import Settings
 from fastapi.testclient import TestClient
 
@@ -134,6 +137,8 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
     trusted_entry = _catalog_entry(trusted_build.catalog, "journal_plugin")
     disabled_entry = _catalog_entry(disabled_build.catalog, "journal_plugin")
     collector = trusted_build.registry.get("journal_plugin")
+    assert isinstance(collector, IsolatedCollectorProxy)
+    assert collector.runtime_policy is PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
     result = collector.collect(_plugin_context(tmp_path))
 
     assert trusted_entry.loaded is True
@@ -163,6 +168,18 @@ def test_collector_discovery_loads_only_trusted_enabled_plugins(
     _assert_plugin_runtime_capability_matrix(disabled_entry)
     with pytest.raises(KeyError):
         disabled_build.registry.get("journal_plugin")
+
+
+def test_isolated_child_rejects_unknown_runtime_policy_before_plugin_import() -> None:
+    with pytest.raises(ValueError, match="unsupported collector runtime policy"):
+        run_isolated_entry_point(
+            entry_point_group="chroniclex.collectors",
+            entry_point_name="missing_plugin",
+            entry_point_value="missing_module:make_collector",
+            signing_key=PROVENANCE_KEY,
+            request={},
+            runtime_policy_name="future_policy_without_child_enforcement",
+        )
 
 
 def test_collector_discovery_requires_os_sandbox_before_loading_trusted_plugins(

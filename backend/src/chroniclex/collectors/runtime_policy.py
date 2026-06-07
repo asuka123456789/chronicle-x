@@ -144,6 +144,23 @@ PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY = CollectorRuntimePolicy(
     ),
 )
 
+SUPPORTED_COLLECTOR_RUNTIME_POLICIES = {
+    PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name: PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY,
+}
+
+
+def collector_runtime_policy_for_name(name: str) -> CollectorRuntimePolicy:
+    """Resolve an executable collector runtime policy and fail closed for unknown names."""
+
+    normalized_name = name.strip().lower()
+    try:
+        return SUPPORTED_COLLECTOR_RUNTIME_POLICIES[normalized_name]
+    except KeyError as exc:
+        supported = ", ".join(sorted(SUPPORTED_COLLECTOR_RUNTIME_POLICIES))
+        raise ValueError(
+            f"unsupported collector runtime policy: {name!r}; supported policies: {supported}"
+        ) from exc
+
 
 @contextlib.contextmanager
 def enforce_collector_runtime_policy(

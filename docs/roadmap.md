@@ -196,6 +196,11 @@ The repository now has a durable event-first architecture:
    - `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` and CLI `--require-os-sandbox` leave trusted plugins catalog-visible but unloaded when the selected backend is only Python runtime guards.
    - Acceptance evidence: collector-discovery tests prove the default `python_runtime_guards` backend cannot satisfy OS/container sandbox requirements, CLI catalog output reports the fail-closed sandbox gate, unknown backend names are rejected, and settings parse the sandbox requirement from environment.
 
+24. **Collector runtime policy handoff is explicit across the sandbox boundary.**
+   - Runtime policy selection now has a fail-closed resolver and is passed from the selected sandbox backend into `IsolatedCollectorProxy`, then through the child runner CLI before enforcement.
+   - The isolated child resolves the requested policy before plugin import, so future backend additions cannot show one runtime policy in the catalog while executing another.
+   - Acceptance evidence: runtime-policy tests lock explicit resolution and unknown-policy rejection; collector-discovery tests assert trusted plugin proxies receive the Python-guard policy selected by the backend and that child execution rejects unknown runtime policies before import.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
