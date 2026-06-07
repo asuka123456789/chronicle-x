@@ -26,6 +26,7 @@ def test_builtin_runtime_policy_catalog_fields_are_stable() -> None:
         "import_boundary": "built_in_code_imported_with_backend",
         "integrity_boundary": "repository_source_and_installed_package_integrity_only",
         "identity_boundary": "project_maintainer_code_no_external_publisher_attestation",
+        "environment_boundary": "same_process_environment_available_to_builtin_collectors",
         "bypass_resistance": "none_beyond_application_contracts",
         "residual_risks": [
             "built_in_collectors_share_backend_process_privileges",
@@ -66,6 +67,9 @@ def test_plugin_runtime_policy_catalog_fields_are_stable() -> None:
         "identity_boundary": (
             "local_hmac_sidecar_statement_not_external_publisher_or_registry_trust"
         ),
+        "environment_boundary": (
+            "allowlisted_child_environment_provenance_key_removed_before_plugin_import"
+        ),
         "bypass_resistance": "python_runtime_guards_only_not_os_or_native_code_confinement",
         "residual_risks": [
             "same_os_user_privileges",
@@ -105,6 +109,7 @@ def test_runtime_policy_enforcement_fails_closed_for_unknown_policy() -> None:
             import_boundary="future_import_boundary",
             integrity_boundary="future_integrity_boundary",
             identity_boundary="future_identity_boundary",
+            environment_boundary="future_environment_boundary",
             bypass_resistance="future_bypass_resistance",
             residual_risks=("future_residual_risk",),
             sandbox_upgrade_requirements=("future_upgrade_requirement",),

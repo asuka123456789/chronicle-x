@@ -140,8 +140,8 @@ isolation boundary, host-access summary, runtime-policy summary, provenance scop
 package-file count, publisher/distribution provenance diagnostics, negative external-trust flags,
 aggregate package-manifest SHA-256 fingerprint, and signed distribution metadata SHA-256 when
 available. Runtime-policy diagnostics include the full capability matrix: allowed path scopes,
-denied operations, filesystem/network/subprocess/import/integrity/identity boundaries, bypass
-resistance, residual risks, and sandbox upgrade requirements.
+denied operations, filesystem/network/subprocess/import/integrity/identity/environment boundaries,
+bypass resistance, residual risks, and sandbox upgrade requirements.
 `isolated_subprocess` means process-failure isolation and main-process import avoidance, not an OS
 sandbox. The child still has the same OS user privileges, but during plugin `collect()` the current
 Python runtime policy guards common file APIs to explicit collection roots plus the signed plugin
@@ -150,8 +150,9 @@ covers package files under the plugin package root plus optional schema v3 local
 publisher/distribution statements and installed distribution metadata fingerprints. Those
 publisher/distribution fields are sidecar-HMAC claims, not an external publisher trust chain;
 catalog flags keep `publisher_identity_verified` and `external_registry_verified` false. The child
-removes the HMAC key from its environment before plugin import, but the runtime policy is still not
-OS/container capability confinement.
+starts with an allowlisted process environment, receives only the transient HMAC key needed for
+child-side revalidation, and removes that key before plugin import, but the runtime policy is still
+not OS/container capability confinement.
 
 Runtime policy names, catalog fields, and enforcement entry points live behind
 `CollectorRuntimePolicy` in `chroniclex.collectors.runtime_policy`. Discovery and isolated execution

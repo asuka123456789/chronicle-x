@@ -37,6 +37,7 @@ export type CollectorManifest = {
   import_boundary: string;
   integrity_boundary: string;
   identity_boundary: string;
+  environment_boundary: string;
   bypass_resistance: string;
   residual_risks: string[];
   sandbox_upgrade_requirements: string[];

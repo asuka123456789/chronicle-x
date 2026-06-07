@@ -547,6 +547,7 @@ export function App() {
                     <p>Imports: {collector.import_boundary}.</p>
                     <p>Integrity: {collector.integrity_boundary}.</p>
                     <p>Identity: {collector.identity_boundary}.</p>
+                    <p>Environment: {collector.environment_boundary}.</p>
                     <p>Path scopes: {formatPolicyList(collector.allowed_path_scopes)}.</p>
                     <p>Denied operations: {formatPolicyList(collector.denied_operations)}.</p>
                     <p>Bypass resistance: {collector.bypass_resistance}.</p>

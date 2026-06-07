@@ -16,7 +16,9 @@ from chroniclex.collectors.discovery import (
     build_collector_registry,
 )
 from chroniclex.collectors.isolated import (
+    PROVENANCE_KEY_ENV,
     IsolatedCollectorError,
+    _subprocess_environment,
     _verified_distribution_metadata_sha256,
 )
 from chroniclex.collectors.provenance import (
@@ -642,6 +644,9 @@ def _assert_plugin_runtime_capability_matrix(entry: Any) -> None:
     assert entry.identity_boundary == (
         "local_hmac_sidecar_statement_not_external_publisher_or_registry_trust"
     )
+    assert entry.environment_boundary == (
+        "allowlisted_child_environment_provenance_key_removed_before_plugin_import"
+    )
     assert entry.bypass_resistance == (
         "python_runtime_guards_only_not_os_or_native_code_confinement"
     )
@@ -686,6 +691,9 @@ def _assert_plugin_runtime_capability_payload(payload: dict[str, Any]) -> None:
     assert payload["identity_boundary"] == (
         "local_hmac_sidecar_statement_not_external_publisher_or_registry_trust"
     )
+    assert payload["environment_boundary"] == (
+        "allowlisted_child_environment_provenance_key_removed_before_plugin_import"
+    )
     assert payload["bypass_resistance"] == (
         "python_runtime_guards_only_not_os_or_native_code_confinement"
     )
@@ -711,6 +719,7 @@ def _assert_builtin_runtime_capability_matrix(entry: Any) -> None:
         "same_process_subprocess_available_if_collector_uses_it"
     )
     assert entry.import_boundary == "built_in_code_imported_with_backend"
+    assert entry.environment_boundary == "same_process_environment_available_to_builtin_collectors"
     assert entry.bypass_resistance == "none_beyond_application_contracts"
     assert "built_in_collectors_share_backend_process_privileges" in entry.residual_risks
 
@@ -1098,6 +1107,66 @@ def test_isolated_collector_removes_provenance_key_before_plugin_import(
     result = registry_build.registry.get("journal_plugin").collect(_plugin_context(tmp_path))
 
     assert result.event_count == 1
+
+
+def test_isolated_collector_child_environment_omits_unrelated_host_secrets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CHRONICLEX_TEST_HOST_SECRET", "host-secret-should-not-leak")
+    source = (
+        'import os\n'
+        'SECRET_ENV = "CHRONICLEX_TEST_HOST_SECRET"\n'
+        'SECRET_AT_IMPORT = os.environ.get(SECRET_ENV)\n\n'
+        + _policy_probe_plugin_source(
+            '''
+            if SECRET_AT_IMPORT is not None:
+                raise RuntimeError("host secret leaked to plugin import")
+            if os.environ.get(SECRET_ENV) is not None:
+                raise RuntimeError("host secret leaked to plugin collect")
+            '''
+        )
+    )
+    module_path = _write_plugin_module(
+        tmp_path,
+        module_name="environment_probe_plugin",
+        source=source,
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    entry_point = importlib_metadata.EntryPoint(
+        name="journal_plugin",
+        value=f"{module_path.stem}:make_collector",
+        group="chroniclex.collectors",
+    )
+    registry_build = build_collector_registry(
+        CollectorPluginConfig(
+            trusted_plugins=("journal_plugin",),
+            provenance_signing_key=PROVENANCE_KEY,
+        ),
+        entry_points=(entry_point,),
+    )
+
+    result = registry_build.registry.get("journal_plugin").collect(_plugin_context(tmp_path))
+
+    assert result.event_count == 1
+
+
+def test_subprocess_environment_is_allowlisted() -> None:
+    env = _subprocess_environment(
+        signing_key=PROVENANCE_KEY,
+        base_environment={
+            "PATH": "runtime-path",
+            "PYTHONPATH": "existing-pythonpath",
+            "AWS_SECRET_ACCESS_KEY": "aws-secret-should-not-leak",
+            "CHRONICLEX_TEST_HOST_SECRET": "host-secret-should-not-leak",
+        },
+    )
+
+    assert env[PROVENANCE_KEY_ENV] == PROVENANCE_KEY
+    assert env["PATH"] == "runtime-path"
+    assert "existing-pythonpath" in env["PYTHONPATH"]
+    assert "AWS_SECRET_ACCESS_KEY" not in env
+    assert "CHRONICLEX_TEST_HOST_SECRET" not in env
 
 
 def test_isolated_collector_rejects_runtime_manifest_mismatch(

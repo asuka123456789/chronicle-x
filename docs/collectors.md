@@ -178,7 +178,7 @@ The catalog deliberately exposes `execution_model: "isolated_subprocess"`, `sand
 - `denied_operations`: common out-of-scope filesystem APIs, `dir_fd` filesystem access, socket
   creation, and common subprocess launch APIs
 - `filesystem_read_boundary`, `network_boundary`, `subprocess_boundary`, `import_boundary`,
-  `integrity_boundary`, and `identity_boundary`
+  `integrity_boundary`, `identity_boundary`, and `environment_boundary`
 - `bypass_resistance`
 - `residual_risks`
 - `sandbox_upgrade_requirements`
@@ -203,7 +203,10 @@ current signed provenance binds the entry module plus package files under the pl
 excluding provenance sidecars and bytecode caches, so helper-module/package-init tampering is detected
 before child import. The child removes the HMAC key from its environment before importing plugin
 code, but the key remains a local symmetric-key approval mechanism rather than a protected publisher
-identity boundary. Schema v3 adds signed publisher/distribution metadata and a local installed
+identity boundary. The isolated child starts with an allowlisted process environment rather than the
+parent desktop process's full environment; unrelated host environment secrets are not inherited, and
+the transient provenance key is removed before plugin import. Schema v3 adds signed
+publisher/distribution metadata and a local installed
 distribution metadata fingerprint, but those fields are sidecar statements verified by Chronicle
 X's HMAC key; they are not an external CA, package registry, or transparency-log attestation. A
 stronger future boundary should add OS/container-level filesystem/API capability enforcement and an

@@ -120,6 +120,9 @@ class CollectorCatalogEntry:
         BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.integrity_boundary
     )
     identity_boundary: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.identity_boundary
+    environment_boundary: str = (
+        BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.environment_boundary
+    )
     bypass_resistance: str = BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.bypass_resistance
     residual_risks: tuple[str, ...] = (
         BUILTIN_COLLECTOR_RUNTIME_POLICY.capability_profile.residual_risks
@@ -192,6 +195,7 @@ class CollectorCatalogEntry:
             "import_boundary": self.import_boundary,
             "integrity_boundary": self.integrity_boundary,
             "identity_boundary": self.identity_boundary,
+            "environment_boundary": self.environment_boundary,
             "bypass_resistance": self.bypass_resistance,
             "residual_risks": list(self.residual_risks),
             "sandbox_upgrade_requirements": list(self.sandbox_upgrade_requirements),
@@ -307,6 +311,7 @@ def _runtime_policy_catalog_entry_fields(
         "import_boundary": profile.import_boundary,
         "integrity_boundary": profile.integrity_boundary,
         "identity_boundary": profile.identity_boundary,
+        "environment_boundary": profile.environment_boundary,
         "bypass_resistance": profile.bypass_resistance,
         "residual_risks": profile.residual_risks,
         "sandbox_upgrade_requirements": profile.sandbox_upgrade_requirements,

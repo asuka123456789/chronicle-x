@@ -137,7 +137,8 @@ Important boundary statement:
 - The HMAC key is a local symmetric approval mechanism, not a protected publisher identity boundary.
 - Schema v3 publisher/distribution fields and distribution metadata fingerprints are local sidecar statements, not external CA, package-registry, or transparency-log attestations.
 - Catalog fields deliberately expose `sandboxed: false`, same-user host access, package-manifest fingerprints, publisher/distribution diagnostics, `publisher_identity_verified: false`, `external_registry_verified: false`, and `external_verification: "none"` so the UI cannot overstate trust.
-- The collector catalog also exposes the runtime capability matrix: allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity boundaries, bypass resistance, residual risks, and sandbox upgrade requirements. These fields document the current boundary; they do **not** claim OS/container enforcement.
+- The collector catalog also exposes the runtime capability matrix: allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity/environment boundaries, bypass resistance, residual risks, and sandbox upgrade requirements. These fields document the current boundary; they do **not** claim OS/container enforcement.
+- The isolated plugin child receives an allowlisted process environment plus a transient provenance key that is removed before plugin import; unrelated parent-process environment secrets are not inherited.
 
 ## Developer verification
 

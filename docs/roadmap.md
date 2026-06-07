@@ -181,15 +181,20 @@ The repository now has a durable event-first architecture:
 
 21. **Collector runtime capability matrix and sandbox upgrade contract.**
    - `CollectorRuntimePolicy` now carries a catalog-visible capability profile instead of only a runtime-policy name, host-access summary, and `sandboxed` flag.
-   - Built-in and guarded plugin catalog entries expose allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity boundaries, bypass resistance, residual risks, and sandbox upgrade requirements in API, CLI, and desktop surfaces.
+   - Built-in and guarded plugin catalog entries expose allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity/environment boundaries, bypass resistance, residual risks, and sandbox upgrade requirements in API, CLI, and desktop surfaces.
    - Guarded plugin entries continue to report `sandboxed: false`, same-OS-user host access, Python-runtime-guard bypass risks, and local-sidecar-only publisher/distribution trust so current controls cannot be mistaken for OS/container confinement or external registry attestation.
    - Acceptance evidence: runtime-policy tests lock the full catalog contract; collector-discovery tests assert trusted, disabled/unloaded, API, CLI, and built-in catalog entries expose the capability matrix without overclaiming sandbox or external publisher trust.
+
+22. **Isolated collector child environment minimization.**
+   - Guarded plugin subprocesses now receive an allowlisted runtime environment rather than the parent desktop process's complete environment, preventing unrelated host environment secrets from being inherited by trusted plugin code.
+   - The provenance HMAC key remains a transient child-only bootstrap value and is removed before plugin import; the capability matrix exposes the environment boundary so API, CLI, and desktop diagnostics match the runtime behavior.
+   - Acceptance evidence: collector-discovery tests assert arbitrary parent environment secrets are omitted from both plugin import and `collect()`, while the child still receives Python import paths and the transient provenance key needed for child-side revalidation.
 
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**
    - Signed provenance, subprocess execution, and Python runtime guards are implemented, but trusted plugins still run with the same OS user privileges as Chronicle X.
-   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init/distribution-metadata tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. The runtime capability matrix makes Python-guard boundaries and residual risks visible, but this is still local sidecar integrity plus Python monkeypatching rather than external publisher/registry trust or OS/container capability confinement.
+   - The current provenance scope covers package files under the plugin package root and catches helper-module/package-init/distribution-metadata tampering. Schema v3 also records local HMAC-signed publisher/distribution statements that are auditable in the catalog with `external_verification: "none"`, `publisher_identity_verified: false`, and `external_registry_verified: false`. The runtime capability matrix makes Python-guard and child-environment boundaries plus residual risks visible, but this is still local sidecar integrity plus Python monkeypatching and process-environment hardening rather than external publisher/registry trust or OS/container capability confinement.
    - Add process/container or platform-native permission enforcement and an external publisher trust model before encouraging arbitrary third-party collectors.
    - Future sandbox acceptance evidence: OS/container-sandboxed collectors have bounded filesystem/API capabilities enforced outside Python monkeypatches, package-manifest verification remains enforced, publisher/distribution provenance remains auditable, and failures are reported without compromising the host process.
 

@@ -32,6 +32,7 @@ class CollectorRuntimeCapabilityProfile:
     import_boundary: str
     integrity_boundary: str
     identity_boundary: str
+    environment_boundary: str
     bypass_resistance: str
     residual_risks: tuple[str, ...]
     sandbox_upgrade_requirements: tuple[str, ...]
@@ -44,6 +45,7 @@ class CollectorRuntimeCapabilityProfile:
             "import_boundary": self.import_boundary,
             "integrity_boundary": self.integrity_boundary,
             "identity_boundary": self.identity_boundary,
+            "environment_boundary": self.environment_boundary,
             "bypass_resistance": self.bypass_resistance,
             "residual_risks": list(self.residual_risks),
             "sandbox_upgrade_requirements": list(self.sandbox_upgrade_requirements),
@@ -93,6 +95,7 @@ BUILTIN_COLLECTOR_RUNTIME_POLICY = CollectorRuntimePolicy(
         import_boundary="built_in_code_imported_with_backend",
         integrity_boundary="repository_source_and_installed_package_integrity_only",
         identity_boundary="project_maintainer_code_no_external_publisher_attestation",
+        environment_boundary="same_process_environment_available_to_builtin_collectors",
         bypass_resistance="none_beyond_application_contracts",
         residual_risks=(
             "built_in_collectors_share_backend_process_privileges",
@@ -117,6 +120,7 @@ PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY = CollectorRuntimePolicy(
         import_boundary="main_process_avoids_plugin_import_child_revalidates_before_import",
         integrity_boundary="signed_sidecar_entry_module_package_files_and_distribution_metadata_when_available",
         identity_boundary="local_hmac_sidecar_statement_not_external_publisher_or_registry_trust",
+        environment_boundary="allowlisted_child_environment_provenance_key_removed_before_plugin_import",
         bypass_resistance="python_runtime_guards_only_not_os_or_native_code_confinement",
         residual_risks=(
             "same_os_user_privileges",

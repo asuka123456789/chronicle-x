@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +35,28 @@ class _RuntimeCollector(Protocol):
 
 class IsolatedCollectorError(RuntimeError):
     """Raised when an isolated collector subprocess cannot return a valid result."""
+
+
+_ALLOWED_CHILD_ENVIRONMENT_KEYS = frozenset(
+    {
+        "COMSPEC",
+        "HOME",
+        "LOCALAPPDATA",
+        "PATH",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "USERPROFILE",
+        "WINDIR",
+        "PYTHONIOENCODING",
+        "PYTHONUTF8",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,21 +120,35 @@ class IsolatedCollectorProxy:
         return _result_from_payload(payload)
 
 
-def _subprocess_environment(*, signing_key: str) -> dict[str, str]:
-    """Preserve import paths and pass the provenance key outside argv.
+def _subprocess_environment(
+    *,
+    signing_key: str,
+    base_environment: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Build an allowlisted child environment for verified plugin execution.
 
-    The child process removes this symmetric key from its environment before importing plugin
-    code. This is still a local HMAC integrity mechanism, not a protected secret boundary against
-    malicious trusted plugins running as the same OS user.
+    The child process needs Python import paths plus a transient local HMAC key so it can revalidate
+    provenance before import. It should not inherit unrelated host secrets such as cloud credentials
+    or application tokens merely because the parent desktop process has them in its environment. The
+    child removes the HMAC key before importing plugin code. This remains hardening, not a protected
+    secret boundary against malicious trusted plugins running as the same OS user.
     """
 
-    env = dict(os.environ)
+    source_env = os.environ if base_environment is None else base_environment
+    env = {
+        key: value
+        for key, value in source_env.items()
+        if key.upper() in _ALLOWED_CHILD_ENVIRONMENT_KEYS
+    }
     current_pythonpath = os.pathsep.join(path for path in sys.path if path)
-    existing_pythonpath = env.get("PYTHONPATH")
+    existing_pythonpath = source_env.get("PYTHONPATH")
     if current_pythonpath and existing_pythonpath:
         env["PYTHONPATH"] = f"{current_pythonpath}{os.pathsep}{existing_pythonpath}"
     elif current_pythonpath:
         env["PYTHONPATH"] = current_pythonpath
+    elif existing_pythonpath:
+        env["PYTHONPATH"] = existing_pythonpath
+    env.setdefault("PYTHONUTF8", "1")
     env[PROVENANCE_KEY_ENV] = signing_key
     return env
 
