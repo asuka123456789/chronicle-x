@@ -30,6 +30,7 @@ from chroniclex.collectors.sandbox import (
     PROVENANCE_KEY_ENV,
     PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
     CollectorSandboxBackend,
+    CollectorSandboxPluginLaunchRequest,
 )
 from chroniclex.domain.events import LifeEvent
 
@@ -71,35 +72,24 @@ class IsolatedCollectorProxy:
 
         request = _context_to_payload(context)
         launch_spec = self.sandbox_backend.child_launch_spec()
-        command = [
-            sys.executable,
-            "-m",
-            launch_spec.child_module,
-            "--entry-point-group",
-            self.provenance.entry_point_group,
-            "--entry-point-name",
-            self.provenance.entry_point_name,
-            "--entry-point-value",
-            self.provenance.entry_point_value,
-            *launch_spec.child_arguments,
-        ]
-        if self.provenance.package_name is not None:
-            command.extend(("--package-name", self.provenance.package_name))
-        if self.provenance.package_version is not None:
-            command.extend(("--package-version", self.provenance.package_version))
         publisher_provenance = self.provenance.publisher_provenance
-        if (
-            publisher_provenance is not None
-            and publisher_provenance.distribution_metadata_sha256 is not None
-        ):
-            command.extend(
-                (
-                    "--distribution-metadata-sha256",
-                    publisher_provenance.distribution_metadata_sha256,
-                )
+        distribution_metadata_sha256 = None
+        if publisher_provenance is not None:
+            distribution_metadata_sha256 = (
+                publisher_provenance.distribution_metadata_sha256
             )
+        command_spec = launch_spec.child_command(
+            CollectorSandboxPluginLaunchRequest(
+                entry_point_group=self.provenance.entry_point_group,
+                entry_point_name=self.provenance.entry_point_name,
+                entry_point_value=self.provenance.entry_point_value,
+                package_name=self.provenance.package_name,
+                package_version=self.provenance.package_version,
+                distribution_metadata_sha256=distribution_metadata_sha256,
+            )
+        )
         completed = subprocess.run(
-            command,
+            command_spec.subprocess_args(),
             input=json.dumps(request, ensure_ascii=False),
             capture_output=True,
             text=True,

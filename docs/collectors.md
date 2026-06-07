@@ -185,8 +185,14 @@ The default `python_runtime_guards` backend is available but not OS-enforced. If
 `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` is set, trusted
 plugins stay catalog-visible but `loaded: false` until a selected backend can prove OS/container
 enforcement. Backend availability is probed before registration and reports evidence such as the
-execution model, runtime policy, child runner module, OS-enforcement flag, and whether the child
-runner module can be resolved.
+execution model, launcher kind, whether that launcher is implemented, runtime policy, child runner
+module, OS-enforcement flag, and whether the child runner module can be resolved.
+
+The selected backend owns the launch contract. `IsolatedCollectorProxy` submits verified entry-point
+metadata to `CollectorSandboxLaunchSpec`, and the launch spec returns an immutable command spec plus
+the allowlisted child environment. Today that command is a Python module runner for
+`chroniclex.collectors.isolated`; future OS/container backends should replace the command spec and
+probe evidence here rather than duplicating launcher logic in discovery or proxy code.
 
 The catalog also exposes a runtime capability matrix:
 

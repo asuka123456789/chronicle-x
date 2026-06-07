@@ -201,10 +201,10 @@ The repository now has a durable event-first architecture:
    - The isolated child resolves the requested policy before plugin import, so future backend additions cannot show one runtime policy in the catalog while executing another.
    - Acceptance evidence: runtime-policy tests lock explicit resolution and unknown-policy rejection; collector-discovery tests assert trusted plugin proxies receive the Python-guard policy selected by the backend and that child execution rejects unknown runtime policies before import.
 
-25. **Collector sandbox backends own child launch arguments.**
-   - `CollectorSandboxBackend` now produces a `CollectorSandboxLaunchSpec` that names the backend, execution model, runtime policy, OS-enforcement status, and child runner arguments.
-   - `IsolatedCollectorProxy` stores the selected backend and asks it for launch arguments rather than hard-coding backend-specific child flags beside subprocess execution.
-   - Acceptance evidence: sandbox tests lock the Python-guard backend launch spec; collector-discovery tests capture the isolated child command and prove the `--runtime-policy` argument comes from the backend launch spec while the child environment remains allowlisted.
+25. **Collector sandbox backends own child launch command construction.**
+   - `CollectorSandboxBackend` now produces a `CollectorSandboxLaunchSpec` that names the backend, execution model, launcher kind, runtime policy, OS-enforcement status, and child runner arguments.
+   - `CollectorSandboxLaunchSpec` turns a verified `CollectorSandboxPluginLaunchRequest` into an immutable `CollectorSandboxCommandSpec`, so the full child command is backend-owned rather than reconstructed in `IsolatedCollectorProxy`.
+   - Acceptance evidence: sandbox tests lock the Python-guard backend launch spec and full argv; collector-discovery tests capture the isolated child command and prove the proxy executes the command spec while the child environment remains allowlisted.
 
 26. **Collector sandbox backends own child environment shaping.**
    - `CollectorSandboxEnvironmentSpec` centralizes the allowlisted parent environment keys, transient provenance-key environment name, Python UTF-8 default, and Python import path merge used by trusted plugin subprocesses.
@@ -213,7 +213,7 @@ The repository now has a durable event-first architecture:
 
 27. **Collector sandbox backend availability has probe evidence.**
    - Backend availability now resolves through `CollectorSandboxAvailabilityStatus` instead of only a stored boolean.
-   - The selected backend records catalog-visible evidence for execution model, runtime policy, child runner module, OS-enforcement flag, and child-module resolution before trusted plugins register.
+   - The selected backend records catalog-visible evidence for execution model, launcher kind, launcher implementation support, runtime policy, child runner module, OS-enforcement flag, and child-module resolution before trusted plugins register.
    - Acceptance evidence: sandbox tests prove the Python-guard backend reports positive child-module probe evidence and that missing child-runner modules fail closed; collector-discovery/API/UI surfaces include `sandbox_backend_availability_evidence`.
 
 ## Architectural weaknesses to resolve

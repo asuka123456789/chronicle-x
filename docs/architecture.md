@@ -161,13 +161,17 @@ backend without letting CLI/API/UI diagnostics drift from the actual boundary. T
 policy is passed explicitly from the sandbox backend into the `IsolatedCollectorProxy`, through the
 child runner CLI, and into `enforce_collector_runtime_policy()`; unknown policy names fail closed
 before plugin import. The proxy receives a `CollectorSandboxBackend`, not only a raw runtime-policy
-name, and asks that backend for a `CollectorSandboxLaunchSpec` before building the child command.
-The launch spec also carries the `CollectorSandboxEnvironmentSpec` that builds the allowlisted child
-environment, including the transient provenance HMAC key and Python import path, so backend-specific
-arguments and environment shaping stay behind the sandbox contract instead of scattering through the
-proxy. Backend availability is probed through the same contract: catalog fields expose the selected
-execution model, runtime policy, child runner module, OS-enforcement flag, and whether that child
-module can be resolved before trusted plugins are registered. The matrix is descriptive, not
+name, and asks that backend for a `CollectorSandboxLaunchSpec`. The launch spec turns a verified
+`CollectorSandboxPluginLaunchRequest` into an immutable `CollectorSandboxCommandSpec`, so the full
+child argv (`python -m ...` today, a platform/container launcher later) stays behind the sandbox
+contract instead of being rebuilt in the proxy. The launch spec also carries the
+`CollectorSandboxEnvironmentSpec` that builds the allowlisted child environment, including the
+transient provenance HMAC key and Python import path, so backend-specific launcher, argument, and
+environment shaping stay behind the sandbox contract instead of scattering through the proxy.
+Backend availability is probed through the same contract: catalog fields expose the selected
+execution model, launcher kind, whether that launcher is implemented, runtime policy, child runner
+module, OS-enforcement flag, and whether that child module can be resolved before trusted plugins
+are registered. The matrix is descriptive, not
 aspirational: a future sandbox backend must replace the residual risks with tested OS/container
 enforcement evidence instead of merely renaming fields or setting `sandboxed: true`.
 

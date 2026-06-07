@@ -90,6 +90,18 @@ npm run electron:dev
 
 The frontend is intentionally API-client driven: Electron provides the local desktop shell and native directory picker, while the renderer consumes the same local API surfaces that can be used in browser development mode. Electron security invariants are checked with `npm run security:electron` and are included in the unified verifier.
 
+### Distribution status
+
+The current project is ready for **source-based technical preview** workflows: a developer or internal tester can install the backend, start the loopback API, and run the Electron shell against it. It is **not yet a turnkey consumer installer**. The frontend package currently builds renderer/Electron assets and verifies security contracts, but it does not declare an Electron packaging toolchain, Windows installer target, signed release artifact, auto-update channel, or bundled Python backend bootstrap.
+
+Before handing Chronicle X to non-technical users as a double-click desktop app, add and test a release pipeline that:
+
+- packages the Electron shell and Python backend together, or clearly installs/locates the backend runtime;
+- starts/stops the local API on loopback without widening Host/CORS boundaries;
+- stores the SQLite database and scan state in predictable per-user application data directories;
+- smoke-tests the actual packaged artifact rather than only source builds;
+- signs installer/update artifacts where the target platform expects it.
+
 ## Trust and privacy posture
 
 Chronicle X treats personal artifacts as sensitive by default.
@@ -139,7 +151,7 @@ Important boundary statement:
 - Catalog fields deliberately expose `sandboxed: false`, same-user host access, package-manifest fingerprints, publisher/distribution diagnostics, `publisher_identity_verified: false`, `external_registry_verified: false`, and `external_verification: "none"` so the UI cannot overstate trust.
 - The collector catalog also exposes the runtime capability matrix: allowed path scopes, denied operations, filesystem/network/subprocess/import/integrity/identity/environment boundaries, bypass resistance, residual risks, and sandbox upgrade requirements. These fields document the current boundary; they do **not** claim OS/container enforcement.
 - The isolated plugin child receives an allowlisted process environment plus a transient provenance key that is removed before plugin import; unrelated parent-process environment secrets are not inherited.
-- `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` fails closed for trusted plugins until a selected backend can report OS/container enforcement. The default `python_runtime_guards` backend remains available for explicit local trust flows, but it does not satisfy that requirement; catalog availability evidence records the selected execution model, runtime policy, child runner module, OS-enforcement flag, and child-module probe result.
+- `CHRONICLEX_COLLECTOR_PLUGIN_REQUIRE_OS_SANDBOX=true` or CLI `--require-os-sandbox` fails closed for trusted plugins until a selected backend can report OS/container enforcement. The default `python_runtime_guards` backend remains available for explicit local trust flows, but it does not satisfy that requirement; catalog availability evidence records the selected execution model, launcher kind, whether that launcher is implemented, runtime policy, child runner module, OS-enforcement flag, and child-module probe result.
 
 ## Developer verification
 

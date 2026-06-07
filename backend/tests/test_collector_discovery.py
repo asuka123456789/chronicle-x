@@ -33,6 +33,7 @@ from chroniclex.collectors.provenance import (
     signed_collector_plugin_manifest_payload,
 )
 from chroniclex.collectors.runtime_policy import PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
+from chroniclex.collectors.sandbox import CollectorSandboxPluginLaunchRequest
 from chroniclex.settings import Settings
 from fastapi.testclient import TestClient
 
@@ -241,10 +242,15 @@ def test_isolated_proxy_builds_child_command_from_sandbox_backend_launch_spec(
         "--runtime-policy",
         PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name,
     )
-    runtime_policy_index = captured_command.index("--runtime-policy")
-    assert captured_command[runtime_policy_index : runtime_policy_index + 2] == list(
-        launch_spec.child_arguments
-    )
+    assert captured_command == launch_spec.child_command(
+        CollectorSandboxPluginLaunchRequest(
+            entry_point_group=collector.provenance.entry_point_group,
+            entry_point_name=collector.provenance.entry_point_name,
+            entry_point_value=collector.provenance.entry_point_value,
+            package_name=collector.provenance.package_name,
+            package_version=collector.provenance.package_version,
+        )
+    ).subprocess_args()
 
 
 def test_collector_discovery_requires_os_sandbox_before_loading_trusted_plugins(
@@ -784,6 +790,12 @@ def _assert_plugin_runtime_capability_matrix(entry: Any) -> None:
     assert entry.sandbox_backend == "python_runtime_guards"
     assert entry.sandbox_backend_available is True
     assert entry.sandbox_backend_os_enforced is False
+    assert "launcher_kind=python_module" in (
+        entry.sandbox_backend_availability_evidence
+    )
+    assert "launcher_kind_supported=true" in (
+        entry.sandbox_backend_availability_evidence
+    )
     assert "child_module=chroniclex.collectors.isolated" in (
         entry.sandbox_backend_availability_evidence
     )
@@ -846,6 +858,12 @@ def _assert_plugin_runtime_capability_payload(payload: dict[str, Any]) -> None:
     assert payload["sandbox_backend"] == "python_runtime_guards"
     assert payload["sandbox_backend_available"] is True
     assert payload["sandbox_backend_os_enforced"] is False
+    assert "launcher_kind=python_module" in payload[
+        "sandbox_backend_availability_evidence"
+    ]
+    assert "launcher_kind_supported=true" in payload[
+        "sandbox_backend_availability_evidence"
+    ]
     assert "child_module=chroniclex.collectors.isolated" in payload[
         "sandbox_backend_availability_evidence"
     ]
