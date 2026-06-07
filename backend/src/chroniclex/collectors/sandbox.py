@@ -1,13 +1,17 @@
-"""Collector sandbox backend selection and catalog diagnostics.
+"""Collector sandbox backend selection, launch contracts, and catalog diagnostics.
 
 The current trusted-plugin executor is intentionally a guarded Python subprocess rather than an
 OS/container sandbox. This module gives the registry one place to decide whether the selected
-backend can satisfy a caller's sandbox requirements, and one catalog contract for reporting that
-decision through API, CLI, and UI surfaces.
+backend can satisfy a caller's sandbox requirements, one catalog contract for reporting that
+decision through API, CLI, and UI surfaces, and one launch contract for backend-owned child
+arguments and environment shaping.
 """
 
 from __future__ import annotations
 
+import os
+import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from chroniclex.collectors.runtime_policy import (
@@ -16,6 +20,88 @@ from chroniclex.collectors.runtime_policy import (
 )
 
 DEFAULT_COLLECTOR_SANDBOX_BACKEND = "python_runtime_guards"
+PROVENANCE_KEY_ENV = "CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY"
+
+DEFAULT_ALLOWED_CHILD_ENVIRONMENT_KEYS = (
+    "COMSPEC",
+    "HOME",
+    "LOCALAPPDATA",
+    "PATH",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PYTHONIOENCODING",
+    "PYTHONUTF8",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "USERPROFILE",
+    "WINDIR",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CollectorSandboxEnvironmentSpec:
+    """Allowlisted child environment contract produced by a sandbox backend."""
+
+    allowed_parent_keys: tuple[str, ...] = DEFAULT_ALLOWED_CHILD_ENVIRONMENT_KEYS
+    provenance_key_env: str = PROVENANCE_KEY_ENV
+    force_python_utf8: bool = True
+
+    def __post_init__(self) -> None:
+        """Normalize environment allowlist fields before launch specs expose them."""
+
+        normalized_keys = tuple(
+            sorted({key.strip().upper() for key in self.allowed_parent_keys if key.strip()})
+        )
+        if not normalized_keys:
+            raise ValueError("collector sandbox environment allowlist must not be empty")
+        object.__setattr__(self, "allowed_parent_keys", normalized_keys)
+
+        provenance_key_env = self.provenance_key_env.strip()
+        if not provenance_key_env:
+            raise ValueError("collector sandbox provenance key environment name must not be empty")
+        object.__setattr__(self, "provenance_key_env", provenance_key_env)
+
+    def build_child_environment(
+        self,
+        *,
+        signing_key: str,
+        base_environment: Mapping[str, str] | None = None,
+        python_path_entries: tuple[str, ...] | None = None,
+    ) -> dict[str, str]:
+        """Build the allowlisted child environment for verified plugin execution."""
+
+        source_env = os.environ if base_environment is None else base_environment
+        allowed_keys = frozenset(self.allowed_parent_keys)
+        env = {
+            key: value
+            for key, value in source_env.items()
+            if key.upper() in allowed_keys
+        }
+
+        selected_python_path_entries = (
+            tuple(sys.path) if python_path_entries is None else python_path_entries
+        )
+        current_pythonpath = os.pathsep.join(
+            path for path in selected_python_path_entries if path
+        )
+        existing_pythonpath = source_env.get("PYTHONPATH")
+        if current_pythonpath and existing_pythonpath:
+            env["PYTHONPATH"] = f"{current_pythonpath}{os.pathsep}{existing_pythonpath}"
+        elif current_pythonpath:
+            env["PYTHONPATH"] = current_pythonpath
+        elif existing_pythonpath:
+            env["PYTHONPATH"] = existing_pythonpath
+        if self.force_python_utf8:
+            env.setdefault("PYTHONUTF8", "1")
+        env[self.provenance_key_env] = signing_key
+        return env
+
+
+DEFAULT_COLLECTOR_SANDBOX_ENVIRONMENT_SPEC = CollectorSandboxEnvironmentSpec()
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +113,20 @@ class CollectorSandboxLaunchSpec:
     runtime_policy_name: str
     os_enforced: bool
     child_arguments: tuple[str, ...]
+    environment_spec: CollectorSandboxEnvironmentSpec
+
+    def child_environment(
+        self,
+        *,
+        signing_key: str,
+        base_environment: Mapping[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Build the child environment required by this launch spec."""
+
+        return self.environment_spec.build_child_environment(
+            signing_key=signing_key,
+            base_environment=base_environment,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +138,9 @@ class CollectorSandboxBackend:
     runtime_policy: CollectorRuntimePolicy
     available: bool
     os_enforced: bool
+    child_environment_spec: CollectorSandboxEnvironmentSpec = (
+        DEFAULT_COLLECTOR_SANDBOX_ENVIRONMENT_SPEC
+    )
     unavailable_reason: str | None = None
 
     def __post_init__(self) -> None:
@@ -104,6 +207,7 @@ class CollectorSandboxBackend:
             runtime_policy_name=self.runtime_policy.name,
             os_enforced=self.os_enforced,
             child_arguments=("--runtime-policy", self.runtime_policy.name),
+            environment_spec=self.child_environment_spec,
         )
 
 

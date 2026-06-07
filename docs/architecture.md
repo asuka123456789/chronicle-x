@@ -162,9 +162,11 @@ policy is passed explicitly from the sandbox backend into the `IsolatedCollector
 child runner CLI, and into `enforce_collector_runtime_policy()`; unknown policy names fail closed
 before plugin import. The proxy receives a `CollectorSandboxBackend`, not only a raw runtime-policy
 name, and asks that backend for a `CollectorSandboxLaunchSpec` before building the child command.
-That keeps backend-specific child arguments behind the sandbox contract instead of scattering them
-through the proxy. The matrix is descriptive, not aspirational: a future sandbox backend must replace
-the residual risks with tested OS/container enforcement evidence instead of merely renaming fields or
+The launch spec also carries the `CollectorSandboxEnvironmentSpec` that builds the allowlisted child
+environment, including the transient provenance HMAC key and Python import path, so backend-specific
+arguments and environment shaping stay behind the sandbox contract instead of scattering through the
+proxy. The matrix is descriptive, not aspirational: a future sandbox backend must replace the
+residual risks with tested OS/container enforcement evidence instead of merely renaming fields or
 setting `sandboxed: true`.
 
 Sandbox backend selection is a separate fail-closed contract in `chroniclex.collectors.sandbox`.

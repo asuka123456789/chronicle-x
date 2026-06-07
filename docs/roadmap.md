@@ -206,6 +206,11 @@ The repository now has a durable event-first architecture:
    - `IsolatedCollectorProxy` stores the selected backend and asks it for launch arguments rather than hard-coding backend-specific child flags beside subprocess execution.
    - Acceptance evidence: sandbox tests lock the Python-guard backend launch spec; collector-discovery tests capture the isolated child command and prove the `--runtime-policy` argument comes from the backend launch spec while the child environment remains allowlisted.
 
+26. **Collector sandbox backends own child environment shaping.**
+   - `CollectorSandboxEnvironmentSpec` centralizes the allowlisted parent environment keys, transient provenance-key environment name, Python UTF-8 default, and Python import path merge used by trusted plugin subprocesses.
+   - `CollectorSandboxLaunchSpec` now builds both child arguments and the child environment, leaving `isolated.py` with a compatibility wrapper rather than an independent allowlist implementation.
+   - Acceptance evidence: sandbox tests assert the environment spec excludes unrelated host secrets while preserving Python runtime paths and the transient provenance key; collector-discovery tests still capture isolated launch envs through the proxy path.
+
 ## Architectural weaknesses to resolve
 
 1. **OS-level collector sandboxing is not implemented.**

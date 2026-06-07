@@ -27,12 +27,11 @@ from chroniclex.collectors.runtime_policy import (
     enforce_collector_runtime_policy,
 )
 from chroniclex.collectors.sandbox import (
+    PROVENANCE_KEY_ENV,
     PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
     CollectorSandboxBackend,
 )
 from chroniclex.domain.events import LifeEvent
-
-PROVENANCE_KEY_ENV = "CHRONICLEX_COLLECTOR_PLUGIN_PROVENANCE_KEY"
 
 
 class _RuntimeCollector(Protocol):
@@ -44,28 +43,6 @@ class _RuntimeCollector(Protocol):
 
 class IsolatedCollectorError(RuntimeError):
     """Raised when an isolated collector subprocess cannot return a valid result."""
-
-
-_ALLOWED_CHILD_ENVIRONMENT_KEYS = frozenset(
-    {
-        "COMSPEC",
-        "HOME",
-        "LOCALAPPDATA",
-        "PATH",
-        "PROGRAMDATA",
-        "PROGRAMFILES",
-        "PROGRAMFILES(X86)",
-        "SYSTEMDRIVE",
-        "SYSTEMROOT",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "USERPROFILE",
-        "WINDIR",
-        "PYTHONIOENCODING",
-        "PYTHONUTF8",
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +105,7 @@ class IsolatedCollectorProxy:
             text=True,
             timeout=self.timeout_seconds,
             check=False,
-            env=_subprocess_environment(signing_key=self.signing_key),
+            env=launch_spec.child_environment(signing_key=self.signing_key),
         )
         if completed.returncode != 0:
             stderr = completed.stderr.strip()
@@ -156,23 +133,10 @@ def _subprocess_environment(
     secret boundary against malicious trusted plugins running as the same OS user.
     """
 
-    source_env = os.environ if base_environment is None else base_environment
-    env = {
-        key: value
-        for key, value in source_env.items()
-        if key.upper() in _ALLOWED_CHILD_ENVIRONMENT_KEYS
-    }
-    current_pythonpath = os.pathsep.join(path for path in sys.path if path)
-    existing_pythonpath = source_env.get("PYTHONPATH")
-    if current_pythonpath and existing_pythonpath:
-        env["PYTHONPATH"] = f"{current_pythonpath}{os.pathsep}{existing_pythonpath}"
-    elif current_pythonpath:
-        env["PYTHONPATH"] = current_pythonpath
-    elif existing_pythonpath:
-        env["PYTHONPATH"] = existing_pythonpath
-    env.setdefault("PYTHONUTF8", "1")
-    env[PROVENANCE_KEY_ENV] = signing_key
-    return env
+    return PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND.child_launch_spec().child_environment(
+        signing_key=signing_key,
+        base_environment=base_environment,
+    )
 
 
 def _pop_provenance_signing_key(parser: argparse.ArgumentParser) -> str:

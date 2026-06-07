@@ -54,18 +54,25 @@ from chroniclex.collectors.runtime_policy import (
     collector_runtime_policy_for_name,
 )
 from chroniclex.collectors.sandbox import (
+    DEFAULT_ALLOWED_CHILD_ENVIRONMENT_KEYS,
     DEFAULT_COLLECTOR_SANDBOX_BACKEND,
+    DEFAULT_COLLECTOR_SANDBOX_ENVIRONMENT_SPEC,
+    PROVENANCE_KEY_ENV,
     PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
     SUPPORTED_COLLECTOR_SANDBOX_BACKENDS,
     CollectorSandboxBackend,
+    CollectorSandboxEnvironmentSpec,
     CollectorSandboxLaunchSpec,
     collector_sandbox_backend_for_name,
 )
 
 __all__ = [
     "BUILTIN_COLLECTOR_RUNTIME_POLICY",
+    "DEFAULT_ALLOWED_CHILD_ENVIRONMENT_KEYS",
     "DEFAULT_COLLECTOR_ENTRY_POINT_GROUP",
     "DEFAULT_COLLECTOR_SANDBOX_BACKEND",
+    "DEFAULT_COLLECTOR_SANDBOX_ENVIRONMENT_SPEC",
+    "PROVENANCE_KEY_ENV",
     "PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY",
     "PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND",
     "SUPPORTED_COLLECTOR_RUNTIME_POLICIES",
@@ -87,6 +94,7 @@ __all__ = [
     "CollectorRuntimeCapabilityProfile",
     "CollectorRuntimePolicy",
     "CollectorSandboxBackend",
+    "CollectorSandboxEnvironmentSpec",
     "CollectorSandboxLaunchSpec",
     "DevelopmentSourceCollector",
     "DocumentCollector",

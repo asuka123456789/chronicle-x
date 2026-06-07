@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from chroniclex.collectors.runtime_policy import PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY
 from chroniclex.collectors.sandbox import (
+    PROVENANCE_KEY_ENV,
     PYTHON_RUNTIME_GUARDS_SANDBOX_BACKEND,
     CollectorSandboxBackend,
+    CollectorSandboxEnvironmentSpec,
     collector_sandbox_backend_for_name,
 )
 
@@ -37,6 +41,45 @@ def test_collector_sandbox_backend_child_launch_spec_names_policy_contract() -> 
         "--runtime-policy",
         PYTHON_GUARDED_PLUGIN_RUNTIME_POLICY.name,
     )
+    assert launch_spec.environment_spec.provenance_key_env == PROVENANCE_KEY_ENV
+
+
+def test_collector_sandbox_environment_spec_builds_allowlisted_child_environment() -> None:
+    environment_spec = CollectorSandboxEnvironmentSpec(
+        allowed_parent_keys=("path", "PYTHONUTF8", "tmp")
+    )
+
+    env = environment_spec.build_child_environment(
+        signing_key="test-signing-key",
+        base_environment={
+            "PATH": "C:/safe-bin",
+            "TMP": "C:/tmp",
+            "PYTHONUTF8": "0",
+            "CLOUD_TOKEN": "must-not-cross",
+            "PYTHONPATH": "existing_pythonpath",
+        },
+        python_path_entries=("repo_backend_src", "repo_plugins"),
+    )
+
+    assert env == {
+        "PATH": "C:/safe-bin",
+        "TMP": "C:/tmp",
+        "PYTHONUTF8": "0",
+        "PYTHONPATH": os.pathsep.join(
+            ("repo_backend_src", "repo_plugins", "existing_pythonpath")
+        ),
+        PROVENANCE_KEY_ENV: "test-signing-key",
+    }
+
+
+def test_collector_sandbox_environment_spec_rejects_empty_allowlist() -> None:
+    with pytest.raises(ValueError, match="environment allowlist must not be empty"):
+        CollectorSandboxEnvironmentSpec(allowed_parent_keys=(" ",))
+
+
+def test_collector_sandbox_environment_spec_rejects_empty_provenance_key_name() -> None:
+    with pytest.raises(ValueError, match="environment name must not be empty"):
+        CollectorSandboxEnvironmentSpec(provenance_key_env=" ")
 
 
 def test_collector_sandbox_backend_rejects_empty_execution_model() -> None:
