@@ -3,6 +3,7 @@ param(
   [int]$ApiPort = 8000,
   [string]$DatabasePath = ".chroniclex/chroniclex.sqlite3",
   [int]$ApiStartupTimeoutSeconds = 30,
+  [switch]$SmokeTest,
   [switch]$DryRun
 )
 
@@ -58,6 +59,29 @@ function Format-LoopbackOriginHost {
     return "[$bindHost]"
   }
   return $bindHost
+}
+
+function Get-FreeLoopbackPort {
+  param([Parameter(Mandatory = $true)][string]$HostName)
+
+  $bindHost = Normalize-ApiBindHost -HostName $HostName
+  $listenAddress = [System.Net.IPAddress]::Loopback
+  if ($bindHost.ToLowerInvariant() -ne "localhost") {
+    $parsedAddress = $null
+    if ([System.Net.IPAddress]::TryParse($bindHost, [ref]$parsedAddress) -and
+      $parsedAddress.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) {
+      $listenAddress = [System.Net.IPAddress]::IPv6Loopback
+    }
+  }
+
+  $listener = [System.Net.Sockets.TcpListener]::new($listenAddress, 0)
+  try {
+    $listener.Start()
+    return $listener.LocalEndpoint.Port
+  }
+  finally {
+    $listener.Stop()
+  }
 }
 
 function Resolve-CommandPath {
@@ -158,8 +182,8 @@ function Restore-EnvValue {
 if (-not (Test-LoopbackHost -HostName $ApiHost)) {
   throw "ApiHost must be loopback-only for desktop preview, got: $ApiHost"
 }
-if ($ApiPort -lt 1 -or $ApiPort -gt 65535) {
-  throw "ApiPort must be between 1 and 65535, got: $ApiPort"
+if ($ApiPort -lt 0 -or $ApiPort -gt 65535) {
+  throw "ApiPort must be between 0 and 65535, got: $ApiPort"
 }
 if ($ApiStartupTimeoutSeconds -lt 1) {
   throw "ApiStartupTimeoutSeconds must be positive"
@@ -168,6 +192,9 @@ if ($ApiStartupTimeoutSeconds -lt 1) {
 $repoRoot = Resolve-RepoRoot
 $frontendRoot = Join-Path $repoRoot "frontend"
 $apiBindHost = Normalize-ApiBindHost -HostName $ApiHost
+if ($ApiPort -eq 0) {
+  $ApiPort = Get-FreeLoopbackPort -HostName $apiBindHost
+}
 $apiOriginHost = Format-LoopbackOriginHost -HostName $ApiHost
 $apiOrigin = "http://$apiOriginHost`:$ApiPort"
 $databaseFullPath = if ([System.IO.Path]::IsPathRooted($DatabasePath)) {
@@ -197,7 +224,12 @@ Write-Host "Repository: $repoRoot"
 Write-Host "API origin: $apiOrigin"
 Write-Host "Database: $databaseFullPath"
 Write-Host "Backend command: python $($backendArgs -join ' ')"
-Write-Host "Frontend command: $frontendCommandLine"
+if ($SmokeTest) {
+  Write-Host "Frontend command: <skipped for smoke test>"
+}
+else {
+  Write-Host "Frontend command: $frontendCommandLine"
+}
 Write-Host "Backend logs: $apiStdoutLog ; $apiStderrLog"
 
 if ($DryRun) {
@@ -205,15 +237,17 @@ if ($DryRun) {
   exit 0
 }
 
-if (-not (Test-Path -LiteralPath $frontendRoot)) {
-  throw "Frontend directory is missing: $frontendRoot"
-}
-if (-not (Test-Path -LiteralPath (Join-Path $frontendRoot "node_modules"))) {
-  throw "Frontend dependencies are missing. Run: Push-Location frontend; npm install; Pop-Location"
-}
-
 $pythonPath = Resolve-CommandPath -Candidates @("python")
-$npmPath = Resolve-CommandPath -Candidates @("npm.cmd", "npm")
+$npmPath = $null
+if (-not $SmokeTest) {
+  if (-not (Test-Path -LiteralPath $frontendRoot)) {
+    throw "Frontend directory is missing: $frontendRoot"
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $frontendRoot "node_modules"))) {
+    throw "Frontend dependencies are missing. Run: Push-Location frontend; npm install; Pop-Location"
+  }
+  $npmPath = Resolve-CommandPath -Candidates @("npm.cmd", "npm")
+}
 
 if (-not (Test-Path -LiteralPath $databaseDirectory)) {
   New-Item -ItemType Directory -Force -Path $databaseDirectory | Out-Null
@@ -230,6 +264,7 @@ $previousEnv = @{
 
 $apiProcess = $null
 $startedApi = $false
+$scriptExitCode = 0
 
 try {
   Set-EnvValue -Name "CHRONICLEX_DB" -Value $databaseFullPath
@@ -259,16 +294,21 @@ try {
     Write-Host "Chronicle X API is healthy."
   }
 
-  Write-Host "Starting Electron desktop shell. Press Ctrl+C to stop the preview."
-  Push-Location $frontendRoot
-  try {
-    & $npmPath run electron:dev
-    if ($LASTEXITCODE -ne 0) {
-      exit $LASTEXITCODE
-    }
+  if ($SmokeTest) {
+    Write-Host "Smoke test complete. Chronicle X API became healthy at $apiOrigin."
   }
-  finally {
-    Pop-Location
+  else {
+    Write-Host "Starting Electron desktop shell. Press Ctrl+C to stop the preview."
+    Push-Location $frontendRoot
+    try {
+      & $npmPath run electron:dev
+      if ($LASTEXITCODE -ne 0) {
+        $scriptExitCode = $LASTEXITCODE
+      }
+    }
+    finally {
+      Pop-Location
+    }
   }
 }
 finally {
@@ -280,3 +320,5 @@ finally {
     Restore-EnvValue -Name $key -Value $previousEnv[$key]
   }
 }
+
+exit $scriptExitCode

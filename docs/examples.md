@@ -75,7 +75,9 @@ The launcher is a source-tree technical preview, not an installer. It starts the
 loopback if needed, sets `CHRONICLEX_API_BASE_URL` for the Electron shell, keeps backend stdout and
 stderr under `.chroniclex/logs/`, and cleans up only the API process it started. Use
 `.\scripts\start-desktop-preview.ps1 -DryRun` to inspect the exact commands and paths without
-starting the API or Electron.
+starting the API or Electron. Use
+`.\scripts\start-desktop-preview.ps1 -SmokeTest -ApiPort 0` to start only the API on a temporary
+loopback port, wait for `/health`, and clean it up without opening Electron.
 
 Then query:
 

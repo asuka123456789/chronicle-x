@@ -18,6 +18,27 @@ Invoke-Checked { python -m pytest }
 
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
 
+$desktopPreviewSmokeDb = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-desktop-preview-smoke-$([guid]::NewGuid()).sqlite3"
+try {
+  Invoke-Checked {
+    powershell `
+      -NoProfile `
+      -ExecutionPolicy Bypass `
+      -File .\scripts\start-desktop-preview.ps1 `
+      -SmokeTest `
+      -ApiPort 0 `
+      -DatabasePath $desktopPreviewSmokeDb `
+      -ApiStartupTimeoutSeconds 20
+  }
+}
+finally {
+  foreach ($path in @($desktopPreviewSmokeDb, "$desktopPreviewSmokeDb-shm", "$desktopPreviewSmokeDb-wal")) {
+    if (Test-Path -LiteralPath $path) {
+      Remove-Item -LiteralPath $path
+    }
+  }
+}
+
 if (Test-PythonModule -Name "ruff") {
   Invoke-Checked { python -m ruff check backend/src backend/tests benchmarks }
 }

@@ -182,8 +182,8 @@ The repository now has a durable event-first architecture:
 
 21. **Source-tree desktop technical preview launcher.**
    - `scripts/start-desktop-preview.ps1` gives Windows technical testers one command to start the checked loopback API and Electron development shell after dependencies are installed.
-   - The launcher validates loopback host/port input, reuses an already healthy local API when present, writes backend stdout/stderr under `.chroniclex/logs/`, sets `CHRONICLEX_API_BASE_URL` for Electron, and stops only the API process it started.
-   - Acceptance evidence: `scripts/verify.ps1` runs the launcher in `-DryRun` mode so command/path validation stays covered without opening Electron during verification.
+   - The launcher validates loopback host/port input, supports temporary loopback port selection for smoke tests, reuses an already healthy local API when present, writes backend stdout/stderr under `.chroniclex/logs/`, sets `CHRONICLEX_API_BASE_URL` for Electron, and stops only the API process it started.
+   - Acceptance evidence: `scripts/verify.ps1` runs the launcher in `-DryRun` mode for command/path validation and `-SmokeTest -ApiPort 0` mode to prove the API can start, answer `/health`, and clean up without opening Electron during verification.
 
 22. **Collector runtime capability matrix and sandbox upgrade contract.**
    - `CollectorRuntimePolicy` now carries a catalog-visible capability profile instead of only a runtime-policy name, host-access summary, and `sandboxed` flag.
@@ -274,7 +274,7 @@ The repository now has a durable event-first architecture:
    - Acceptance evidence: tests prove every narrative/export path cites source events, respects document preview redaction provenance, and exposes confidence plus omission controls.
 
 5. **Future packaged Electron distribution hardening remains incomplete.**
-   - Renderer isolation, denied permissions, CSP, preload bridge scope, loopback API URL validation, and navigation invariants now have automated checks.
+   - Renderer isolation, denied permissions, CSP, preload bridge scope, loopback API URL validation, navigation invariants, and source-tree API startup smoke tests now have automated checks.
    - A source-tree technical preview launcher exists for Windows testers, but future packaged installers still need signing/notarization, update-channel integrity, backend runtime bundling, production CSP review after packaging, and release-build smoke tests that run against the actual packaged artifact rather than only source/build outputs.
    - Acceptance evidence: packaged artifacts are signed where applicable, update metadata is verified before install, packaged startup preserves the tested local API and navigation boundaries, and release smoke tests fail on any renderer/preload broadening.
 
