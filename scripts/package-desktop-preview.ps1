@@ -281,6 +281,15 @@ function Write-ReleaseManifest {
     launcher = "Start-ChronicleX.ps1"
     backend_mode = "external"
     bundled_python = $false
+    renderer_asset_base = "relative_file"
+    desktop_readiness_probe = [ordered]@{
+      schema = "chroniclex.desktop-readiness-probe.v1"
+      optional_smoke_flag = "-LaunchDesktop"
+      expected_document_title = "Chronicle X"
+      expected_headline = "Reconstruct your digital life from local evidence."
+      expected_main_text = "Start a local reconstruction"
+      required_marker_fields = @("loadedUrl", "rendererProbe.documentTitle", "rendererProbe.headlineText", "rendererProbe.mainTextPreview", "rendererProbe.hasRootElement")
+    }
     file_count = $fileEntriesArray.Count
     total_bytes = $totalBytes
     key_artifacts = $keyArtifacts
@@ -428,6 +437,7 @@ Smoke test without opening the desktop window:
 
 Useful troubleshooting files:
   - RELEASE-MANIFEST.json records package metadata and key artifact SHA-256 hashes.
+    It also records the relative file:// renderer asset contract and optional desktop DOM readiness probe expectations.
   - resources\backend\BACKEND-RUNTIME-LAYOUT.json records the future bundled-backend layout contract.
   - Launcher/backend logs are written under the selected data root, not inside this package folder:
       <data-root>\logs\desktop-package-api.out.log

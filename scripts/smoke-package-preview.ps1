@@ -383,6 +383,24 @@ function Assert-ReleaseManifest {
   if ($manifest.bundled_python -ne $false) {
     throw "Release manifest must not claim bundled Python for this technical preview."
   }
+  if ($manifest.renderer_asset_base -ne "relative_file") {
+    throw "Release manifest must record relative file:// renderer asset paths, got: $($manifest.renderer_asset_base)"
+  }
+  if ($null -eq $manifest.desktop_readiness_probe) {
+    throw "Release manifest must record desktop readiness probe expectations."
+  }
+  if ($manifest.desktop_readiness_probe.schema -ne "chroniclex.desktop-readiness-probe.v1") {
+    throw "Release manifest desktop readiness probe schema is unexpected: $($manifest.desktop_readiness_probe.schema)"
+  }
+  if ($manifest.desktop_readiness_probe.optional_smoke_flag -ne "-LaunchDesktop") {
+    throw "Release manifest desktop readiness probe must point testers to -LaunchDesktop."
+  }
+  if ($manifest.desktop_readiness_probe.expected_document_title -ne "Chronicle X") {
+    throw "Release manifest desktop readiness probe has unexpected document title: $($manifest.desktop_readiness_probe.expected_document_title)"
+  }
+  if ($manifest.desktop_readiness_probe.expected_headline -ne "Reconstruct your digital life from local evidence.") {
+    throw "Release manifest desktop readiness probe has unexpected headline: $($manifest.desktop_readiness_probe.expected_headline)"
+  }
   if ($manifest.app_executable -ne "Chronicle X.exe") {
     throw "Release manifest app executable is unexpected: $($manifest.app_executable)"
   }
