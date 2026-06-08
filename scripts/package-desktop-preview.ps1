@@ -109,6 +109,106 @@ function Write-JsonFile {
   Set-Content -LiteralPath $Path -Value $json -Encoding UTF8
 }
 
+function Get-RelativePackagePath {
+  param(
+    [Parameter(Mandatory = $true)][string]$Root,
+    [Parameter(Mandatory = $true)][string]$Path
+  )
+
+  $rootFullPath = [System.IO.Path]::GetFullPath($Root).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+  $pathFullPath = [System.IO.Path]::GetFullPath($Path)
+  if (-not $pathFullPath.StartsWith($rootFullPath + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Manifest file path is outside package root. Root: $rootFullPath Path: $pathFullPath"
+  }
+  $relativePath = $pathFullPath.Substring($rootFullPath.Length + 1)
+  return $relativePath.Replace([System.IO.Path]::DirectorySeparatorChar, "/").Replace([System.IO.Path]::AltDirectorySeparatorChar, "/")
+}
+
+function Get-FileManifestEntry {
+  param(
+    [Parameter(Mandatory = $true)][string]$Root,
+    [Parameter(Mandatory = $true)][System.IO.FileInfo]$File
+  )
+
+  return [ordered]@{
+    path = Get-RelativePackagePath -Root $Root -Path $File.FullName
+    bytes = $File.Length
+    sha256 = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+  }
+}
+
+function Resolve-GitCommit {
+  param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+  $git = Get-Command git -ErrorAction SilentlyContinue
+  if ($null -eq $git) {
+    return $null
+  }
+
+  Push-Location $RepoRoot
+  try {
+    $commit = (& $git.Source rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($commit)) {
+      return $commit.Trim()
+    }
+  }
+  finally {
+    Pop-Location
+  }
+  return $null
+}
+
+function Write-ReleaseManifest {
+  param(
+    [Parameter(Mandatory = $true)][string]$RepoRoot,
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)][string]$PackageName,
+    [Parameter(Mandatory = $true)][string]$AppExecutableName
+  )
+
+  $manifestPath = Join-Path $PackagePath "RELEASE-MANIFEST.json"
+  $fileEntries = Get-ChildItem -LiteralPath $PackagePath -File -Recurse -Force |
+    Where-Object { $_.FullName -ne $manifestPath } |
+    Sort-Object FullName |
+    ForEach-Object { Get-FileManifestEntry -Root $PackagePath -File $_ }
+  $fileEntriesArray = @($fileEntries)
+  $keyArtifactPaths = @(
+    $AppExecutableName,
+    "Start-ChronicleX.ps1",
+    "README.txt",
+    "resources/app/package.json",
+    "resources/app/dist/index.html",
+    "resources/app/dist-electron/electron/main.js",
+    "resources/app/dist-electron/electron/preload.js",
+    "resources/app/dist-electron/electron/security.js",
+    "resources/app/dist-electron/electron/backend.js"
+  )
+  $keyArtifactSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+  foreach ($artifactPath in $keyArtifactPaths) {
+    [void]$keyArtifactSet.Add($artifactPath)
+  }
+  $keyArtifacts = @($fileEntriesArray | Where-Object { $keyArtifactSet.Contains($_["path"]) })
+  $totalBytes = [int64]0
+  foreach ($entry in $fileEntriesArray) {
+    $totalBytes += [int64]$entry["bytes"]
+  }
+
+  Write-JsonFile -Path $manifestPath -Value ([ordered]@{
+    schema = "chroniclex.release-manifest.v1"
+    package_name = $PackageName
+    generated_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+    source_commit = Resolve-GitCommit -RepoRoot $RepoRoot
+    platform = "win32-x64"
+    app_executable = $AppExecutableName
+    launcher = "Start-ChronicleX.ps1"
+    backend_mode = "external"
+    bundled_python = $false
+    file_count = $fileEntriesArray.Count
+    total_bytes = $totalBytes
+    key_artifacts = $keyArtifacts
+  })
+}
+
 if ($PSVersionTable.PSEdition -eq "Core" -and -not $IsWindows) {
   throw "This technical-preview packager currently supports Windows only."
 }
@@ -204,6 +304,11 @@ This package contains the Electron desktop shell. The Python backend must alread
 
 This is not a signed installer and does not bundle Python yet. Runtime data is stored under %LOCALAPPDATA%\ChronicleX by default.
 "@
+Write-ReleaseManifest `
+  -RepoRoot $repoRoot `
+  -PackagePath $packagePath `
+  -PackageName $PackageName `
+  -AppExecutableName "Chronicle X.exe"
 
 Write-Host "Package created: $packagePath"
 Write-Host "Launcher: $(Join-Path $packagePath 'Start-ChronicleX.ps1')"

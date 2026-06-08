@@ -181,6 +181,57 @@ function Assert-PackagedElectronSecurityFiles {
   Assert-FileContains -PathValue $backendPath -Needle "desktop-backend.out.log" -Description "Packaged backend bootstrap module"
 }
 
+function Assert-ReleaseManifest {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  $manifestPath = Join-Path $PathValue "RELEASE-MANIFEST.json"
+  Assert-PathExists -PathValue $manifestPath -Description "Release manifest"
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+  if ($manifest.schema -ne "chroniclex.release-manifest.v1") {
+    throw "Release manifest schema is unexpected: $($manifest.schema)"
+  }
+  if ($manifest.backend_mode -ne "external") {
+    throw "Release manifest must record external backend mode for this technical preview."
+  }
+  if ($manifest.bundled_python -ne $false) {
+    throw "Release manifest must not claim bundled Python for this technical preview."
+  }
+  if ($manifest.app_executable -ne "Chronicle X.exe") {
+    throw "Release manifest app executable is unexpected: $($manifest.app_executable)"
+  }
+  if ($manifest.launcher -ne "Start-ChronicleX.ps1") {
+    throw "Release manifest launcher is unexpected: $($manifest.launcher)"
+  }
+  if ($manifest.file_count -lt 1 -or $manifest.total_bytes -lt 1) {
+    throw "Release manifest must include positive file_count and total_bytes."
+  }
+
+  $requiredArtifacts = @(
+    "Chronicle X.exe",
+    "Start-ChronicleX.ps1",
+    "README.txt",
+    "resources/app/package.json",
+    "resources/app/dist/index.html",
+    "resources/app/dist-electron/electron/main.js",
+    "resources/app/dist-electron/electron/preload.js",
+    "resources/app/dist-electron/electron/security.js",
+    "resources/app/dist-electron/electron/backend.js"
+  )
+  $artifactPaths = @($manifest.key_artifacts | ForEach-Object { $_.path })
+  foreach ($artifactPath in $requiredArtifacts) {
+    if ($artifactPaths -notcontains $artifactPath) {
+      throw "Release manifest is missing key artifact: $artifactPath"
+    }
+    $entry = $manifest.key_artifacts | Where-Object { $_.path -eq $artifactPath } | Select-Object -First 1
+    if ($entry.bytes -lt 1) {
+      throw "Release manifest key artifact has invalid size: $artifactPath"
+    }
+    if (-not ($entry.sha256 -match "^[0-9a-f]{64}$")) {
+      throw "Release manifest key artifact has invalid sha256: $artifactPath"
+    }
+  }
+}
+
 function Assert-NoRuntimeStateInPackage {
   param([Parameter(Mandatory = $true)][string]$PathValue)
 
@@ -220,6 +271,7 @@ function Assert-PackagedPreviewStructure {
   Assert-PackageManifest -ManifestPath (Join-Path $PathValue "resources/app/package.json")
   Assert-PackagedCsp -IndexPath (Join-Path $PathValue "resources/app/dist/index.html")
   Assert-PackagedElectronSecurityFiles -PathValue $PathValue
+  Assert-ReleaseManifest -PathValue $PathValue
   Assert-NoRuntimeStateInPackage -PathValue $PathValue
 
   Write-Host "Packaged preview artifact structure is valid."

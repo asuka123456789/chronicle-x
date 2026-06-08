@@ -121,14 +121,14 @@ npm run package:preview:win:smoke
 npm run package:preview:win:smoke:ui  # opt-in produced-EXE startup smoke
 ```
 
-The repository smoke script checks package structure and packaged static security contracts before starting the backend: `Chronicle X.exe`, `Start-ChronicleX.ps1`, Electron `resources/app/package.json`, renderer assets, Electron main/preload/backend/security modules, Electron locale files, renderer `index.html` CSP, preload bridge scope, loopback backend bootstrap strings, and absence of repository-local runtime databases/logs. By default it does not open a desktop window; pass `-LaunchDesktop` to start the produced EXE, keep it alive for `-DesktopStartupTimeoutSeconds`, then clean it up. The package-local launcher can still be smoke-tested directly when a package already exists:
+The repository smoke script checks package structure and packaged static security contracts before starting the backend: `Chronicle X.exe`, `Start-ChronicleX.ps1`, Electron `resources/app/package.json`, renderer assets, Electron main/preload/backend/security modules, Electron locale files, renderer `index.html` CSP, preload bridge scope, loopback backend bootstrap strings, release manifest metadata/hashes, and absence of repository-local runtime databases/logs. By default it does not open a desktop window; pass `-LaunchDesktop` to start the produced EXE, keep it alive for `-DesktopStartupTimeoutSeconds`, then clean it up. The package-local launcher can still be smoke-tested directly when a package already exists:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DesktopSmokeTest -DataRoot <temp-path>
 ```
 
-This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
+The package includes `RELEASE-MANIFEST.json`, a machine-readable manifest with schema version, package name, source commit when available, external-backend/bundled-Python flags, total file count/bytes, and SHA-256 entries for the key launch/security artifacts. This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
 
 ```powershell
 python -m pip install -e <repo-root>
