@@ -166,7 +166,8 @@ function Write-StartupDiagnostics {
   param(
     [Parameter(Mandatory = $true)][string]$Path,
     [Parameter(Mandatory = $true)][string]$Status,
-    [AllowNull()][System.Diagnostics.Process]$Process
+    [AllowNull()][System.Diagnostics.Process]$Process,
+    [AllowNull()][string]$ErrorMessage
   )
 
   $processId = $null
@@ -196,6 +197,7 @@ function Write-StartupDiagnostics {
     backend_process_has_exited = $processHasExited
     smoke_test = [bool]$SmokeTest
     frontend_command = $frontendCommandLine
+    error_message = $ErrorMessage
   }
 
   $diagnostics | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Path -Encoding UTF8
@@ -380,12 +382,27 @@ try {
       -PassThru
     $startedApi = $true
     Write-StartupDiagnostics -Path $startupDiagnosticsPath -Status "api_process_started" -Process $apiProcess
-    Wait-ApiReady `
-      -ApiOrigin $apiOrigin `
-      -Process $apiProcess `
-      -TimeoutSeconds $ApiStartupTimeoutSeconds `
-      -StdoutLog $apiStdoutLog `
-      -StderrLog $apiStderrLog
+    try {
+      Wait-ApiReady `
+        -ApiOrigin $apiOrigin `
+        -Process $apiProcess `
+        -TimeoutSeconds $ApiStartupTimeoutSeconds `
+        -StdoutLog $apiStdoutLog `
+        -StderrLog $apiStderrLog
+    }
+    catch {
+      Write-StartupDiagnostics `
+        -Path $startupDiagnosticsPath `
+        -Status "api_startup_failed" `
+        -Process $apiProcess `
+        -ErrorMessage $_.Exception.Message
+      throw @"
+$($_.Exception.Message)
+
+startup diagnostics tail:
+$(Get-LogTail -Path $startupDiagnosticsPath)
+"@
+    }
     Write-StartupDiagnostics -Path $startupDiagnosticsPath -Status "api_healthy" -Process $apiProcess
     Write-Host "Chronicle X API is healthy."
   }

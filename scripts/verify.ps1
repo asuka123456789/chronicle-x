@@ -68,6 +68,44 @@ function Assert-DesktopPreviewStartupDiagnostics {
   }
 }
 
+function Assert-DesktopPreviewStartupFailureDiagnostics {
+  param(
+    [Parameter(Mandatory = $true)][string]$DataRoot,
+    [Parameter(Mandatory = $true)][int]$ExpectedPort
+  )
+
+  $resolvedDataRoot = [System.IO.Path]::GetFullPath($DataRoot)
+  $diagnosticPath = Join-Path $resolvedDataRoot "desktop-preview-startup.json"
+  if (-not (Test-Path -LiteralPath $diagnosticPath)) {
+    throw "Desktop preview startup failure diagnostics are missing: $diagnosticPath"
+  }
+
+  $diagnostics = Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json
+  if ($diagnostics.schema -ne "chroniclex.desktop-preview-startup.v1") {
+    throw "Desktop preview startup failure diagnostics schema is unexpected: $($diagnostics.schema)"
+  }
+  if ($diagnostics.status -ne "api_startup_failed") {
+    throw "Desktop preview startup failure diagnostics status is unexpected: $($diagnostics.status)"
+  }
+  if ($diagnostics.data_root -ne $resolvedDataRoot) {
+    throw "Desktop preview startup failure diagnostics data_root is unexpected: $($diagnostics.data_root)"
+  }
+  if ([int]$diagnostics.api_port -ne $ExpectedPort) {
+    throw "Desktop preview startup failure diagnostics api_port is unexpected: $($diagnostics.api_port)"
+  }
+  if ($diagnostics.smoke_test -ne $true) {
+    throw "Desktop preview startup failure diagnostics smoke_test should be true for verifier smoke."
+  }
+  if ([string]::IsNullOrWhiteSpace([string]$diagnostics.error_message)) {
+    throw "Desktop preview startup failure diagnostics should preserve the startup error message."
+  }
+  foreach ($field in @("api_origin", "database_path", "python_path", "backend_command", "backend_stdout_log", "backend_stderr_log")) {
+    if ($null -eq $diagnostics.$field -or [string]::IsNullOrWhiteSpace([string]$diagnostics.$field)) {
+      throw "Desktop preview startup failure diagnostics missing required field: $field"
+    }
+  }
+}
+
 Invoke-Checked { python -m pytest }
 
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
@@ -96,6 +134,51 @@ finally {
     (Test-Path -LiteralPath $resolvedSmokeRoot)
   ) {
     Remove-Item -LiteralPath $resolvedSmokeRoot -Recurse -Force
+  }
+}
+
+$desktopPreviewFailureRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-desktop-preview-failure-smoke-$([guid]::NewGuid())"
+$blockedPortListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse("127.0.0.1"), 0)
+try {
+  $blockedPortListener.Start()
+  $blockedPort = ([System.Net.IPEndPoint]$blockedPortListener.LocalEndpoint).Port
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    $failureOutput = powershell `
+      -NoProfile `
+      -ExecutionPolicy Bypass `
+      -File .\scripts\start-desktop-preview.ps1 `
+      -SmokeTest `
+      -ApiPort $blockedPort `
+      -DataRoot $desktopPreviewFailureRoot `
+      -ApiStartupTimeoutSeconds 6 2>&1
+    $failureExitCode = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+  if ($failureExitCode -eq 0) {
+    $failureOutput | ForEach-Object { Write-Warning $_ }
+    throw "Desktop preview startup failure smoke unexpectedly succeeded on occupied port $blockedPort."
+  }
+  try {
+    Assert-DesktopPreviewStartupFailureDiagnostics -DataRoot $desktopPreviewFailureRoot -ExpectedPort $blockedPort
+  }
+  catch {
+    $failureOutput | ForEach-Object { Write-Warning $_ }
+    throw
+  }
+}
+finally {
+  $blockedPortListener.Stop()
+  $resolvedFailureRoot = [System.IO.Path]::GetFullPath($desktopPreviewFailureRoot)
+  $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+  if (
+    $resolvedFailureRoot.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+    (Test-Path -LiteralPath $resolvedFailureRoot)
+  ) {
+    Remove-Item -LiteralPath $resolvedFailureRoot -Recurse -Force
   }
 }
 

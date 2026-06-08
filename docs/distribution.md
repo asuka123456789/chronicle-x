@@ -10,7 +10,7 @@ The current verified path is:
 2. run `scripts/start-desktop-preview.ps1`;
 3. the launcher starts a loopback-only API when needed;
 4. Electron connects to that local API;
-5. `scripts/verify.ps1` proves the launcher command path with `-DryRun`, proves backend startup with `-SmokeTest -ApiPort 0`, and verifies the generated `<data-root>/desktop-preview-startup.json` diagnostics.
+5. `scripts/verify.ps1` proves the launcher command path with `-DryRun`, proves backend startup with `-SmokeTest -ApiPort 0`, verifies the generated `<data-root>/desktop-preview-startup.json` diagnostics, and runs an occupied-port failure smoke so source preview startup failures keep durable diagnostics.
 
 This is suitable for technical testers who can work from a repository checkout. It is not yet a double-click installer, signed release, auto-updating app, or bundled Python backend runtime.
 
@@ -42,6 +42,8 @@ The source-tree desktop launcher also writes startup diagnostics to:
 ```text
 <data-root>/desktop-preview-startup.json
 ```
+
+That file records healthy states such as `api_healthy` plus failure states such as `api_startup_failed` with the captured launcher error, so source-tree preview failures can be triaged from the data root after the console exits.
 
 The Windows technical preview launcher follows this contract by default. It also accepts:
 
