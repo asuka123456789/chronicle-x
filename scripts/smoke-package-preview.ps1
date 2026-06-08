@@ -52,6 +52,46 @@ function Invoke-Checked {
   }
 }
 
+function Get-LogTail {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [int]$LineCount = 80
+  )
+
+  if (-not (Test-Path -LiteralPath $PathValue)) {
+    return "<missing: $PathValue>"
+  }
+
+  $content = Get-Content -LiteralPath $PathValue -Tail $LineCount -ErrorAction SilentlyContinue
+  if ($null -eq $content) {
+    return "<empty: $PathValue>"
+  }
+  return ($content -join [Environment]::NewLine)
+}
+
+function Write-SmokeFailureDiagnostics {
+  param(
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)][string]$DataRoot
+  )
+
+  Write-Warning "Packaged preview smoke failed. Diagnostic paths:"
+  Write-Warning "  package: $PackagePath"
+  Write-Warning "  data root: $DataRoot"
+
+  $diagnosticFiles = @(
+    (Join-Path $DataRoot "logs/desktop-package-api.out.log"),
+    (Join-Path $DataRoot "logs/desktop-package-api.err.log"),
+    (Join-Path $DataRoot "desktop-ready.json"),
+    (Join-Path $DataRoot "desktop-ready.json.log")
+  )
+
+  foreach ($diagnosticFile in $diagnosticFiles) {
+    Write-Warning "--- tail: $diagnosticFile ---"
+    Write-Warning (Get-LogTail -PathValue $diagnosticFile)
+  }
+}
+
 function Assert-PathExists {
   param(
     [Parameter(Mandatory = $true)][string]$PathValue,
@@ -487,6 +527,10 @@ try {
     }
 
   Write-Host "Packaged preview smoke test passed."
+}
+catch {
+  Write-SmokeFailureDiagnostics -PackagePath $packagePath -DataRoot $resolvedDataRoot
+  throw
 }
 finally {
   if ($generatedDataRoot -and -not $KeepDataRoot -and (Test-Path -LiteralPath $resolvedDataRoot)) {
