@@ -303,8 +303,8 @@ test("source main process resolves renderer dist beside dist-electron", () => {
 });
 
 test("packaged main process resolves renderer dist from app path", () => {
-  const packagedAppPath = path.join("E:\\", "颜ai", "release", "ChronicleX", "resources", "app");
-  const electronMainDirectory = path.join(packagedAppPath, "dist-electron", "electron");
+  const packagedAppPath = path.win32.join("E:\\", "颜ai", "release", "ChronicleX", "resources", "app");
+  const electronMainDirectory = path.win32.join(packagedAppPath, "dist-electron", "electron");
 
   assert.equal(
     resolveRendererDistDirectory({
@@ -312,14 +312,14 @@ test("packaged main process resolves renderer dist from app path", () => {
       appPath: packagedAppPath,
       isPackaged: true,
     }),
-    path.join(packagedAppPath, "dist"),
+    path.win32.join(packagedAppPath, "dist"),
   );
 });
 
 test("packaged launcher can override renderer dist for non-ASCII package paths", () => {
-  const packagedAppPath = path.join("E:\\", "棰渁i", "release", "ChronicleX", "resources", "app");
-  const launcherDistPath = path.join("E:\\", "颜ai", "release", "ChronicleX", "resources", "app", "dist");
-  const electronMainDirectory = path.join(packagedAppPath, "dist-electron", "electron");
+  const packagedAppPath = path.win32.join("E:\\", "棰渁i", "release", "ChronicleX", "resources", "app");
+  const launcherDistPath = path.win32.join("E:\\", "颜ai", "release", "ChronicleX", "resources", "app", "dist");
+  const electronMainDirectory = path.win32.join(packagedAppPath, "dist-electron", "electron");
 
   assert.equal(RENDERER_DIST_DIR_ENV, "CHRONICLEX_RENDERER_DIST_DIR");
   assert.equal(ELECTRON_MAIN_DIR_ENV, "CHRONICLEX_ELECTRON_MAIN_DIR");

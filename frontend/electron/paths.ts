@@ -10,18 +10,29 @@ export interface RendererDistDirectoryInput {
   readonly env?: NodeJS.ProcessEnv;
 }
 
+function isWindowsPath(pathValue: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(pathValue) || pathValue.startsWith("\\\\");
+}
+
 function resolveNativeOrWindowsPath(pathValue: string): string {
-  if (/^[A-Za-z]:[\\/]/.test(pathValue) || pathValue.startsWith("\\\\")) {
+  if (isWindowsPath(pathValue)) {
     return path.win32.resolve(pathValue);
   }
   return path.resolve(pathValue);
+}
+
+function resolveNativeOrWindowsChildPath(basePath: string, ...childSegments: string[]): string {
+  if (isWindowsPath(basePath)) {
+    return path.win32.resolve(basePath, ...childSegments);
+  }
+  return path.resolve(basePath, ...childSegments);
 }
 
 export function resolveRendererDistDirectory(
   input: string | RendererDistDirectoryInput,
 ): string {
   if (typeof input === "string") {
-    return resolveNativeOrWindowsPath(path.join(input, "../../dist"));
+    return resolveNativeOrWindowsChildPath(input, "../../dist");
   }
 
   const configuredDistDirectory = input.env?.[RENDERER_DIST_DIR_ENV]?.trim();
@@ -30,8 +41,8 @@ export function resolveRendererDistDirectory(
   }
 
   if (input.isPackaged && input.appPath) {
-    return resolveNativeOrWindowsPath(path.join(input.appPath, "dist"));
+    return resolveNativeOrWindowsChildPath(input.appPath, "dist");
   }
 
-  return resolveNativeOrWindowsPath(path.join(input.electronMainDirectory, "../../dist"));
+  return resolveNativeOrWindowsChildPath(input.electronMainDirectory, "../../dist");
 }
