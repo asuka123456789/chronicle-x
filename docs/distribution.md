@@ -10,7 +10,7 @@ The current verified path is:
 2. run `scripts/start-desktop-preview.ps1`;
 3. the launcher starts a loopback-only API when needed;
 4. Electron connects to that local API;
-5. `scripts/verify.ps1` proves the launcher command path with `-DryRun` and proves backend startup with `-SmokeTest -ApiPort 0`.
+5. `scripts/verify.ps1` proves the launcher command path with `-DryRun`, proves backend startup with `-SmokeTest -ApiPort 0`, and verifies the generated `<data-root>/desktop-preview-startup.json` diagnostics.
 
 This is suitable for technical testers who can work from a repository checkout. It is not yet a double-click installer, signed release, auto-updating app, or bundled Python backend runtime.
 
@@ -35,6 +35,12 @@ The default log directory is:
 
 ```text
 <data-root>/logs/
+```
+
+The source-tree desktop launcher also writes startup diagnostics to:
+
+```text
+<data-root>/desktop-preview-startup.json
 ```
 
 The Windows technical preview launcher follows this contract by default. It also accepts:

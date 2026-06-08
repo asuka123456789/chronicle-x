@@ -96,7 +96,7 @@ For a single-command Windows technical preview after backend/frontend dependenci
 .\scripts\start-desktop-preview.ps1
 ```
 
-The preview launcher starts `chroniclex serve-api` on a loopback host if a healthy API is not already running, points Electron at that local API, stores the default database/logs under the per-user Chronicle X data root, and stops the API process it started when the preview exits. On Windows the default data root is `%LOCALAPPDATA%\ChronicleX`; override it with `-DataRoot` or `CHRONICLEX_HOME`, or pass `-DatabasePath` for an explicit SQLite file. Use `-DryRun` to verify the planned commands without starting processes, or `-SmokeTest -ApiPort 0` to start only the API on a temporary loopback port, wait for `/health`, and clean it up without opening Electron.
+The preview launcher starts `chroniclex serve-api` on a loopback host if a healthy API is not already running, points Electron at that local API, stores the default database/logs under the per-user Chronicle X data root, writes startup diagnostics to `<data-root>/desktop-preview-startup.json`, and stops the API process it started when the preview exits. On Windows the default data root is `%LOCALAPPDATA%\ChronicleX`; override it with `-DataRoot` or `CHRONICLEX_HOME`, or pass `-DatabasePath` for an explicit SQLite file. Use `-DryRun` to verify the planned commands without starting processes, or `-SmokeTest -ApiPort 0` to start only the API on a temporary loopback port, wait for `/health`, write the startup diagnostics, and clean it up without opening Electron.
 
 ### Distribution status
 
