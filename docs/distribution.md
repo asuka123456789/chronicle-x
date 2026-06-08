@@ -57,12 +57,23 @@ CHRONICLEX_DESKTOP_BACKEND_MODE=managed
 
 Managed mode builds a backend launch spec from the same loopback API origin and runtime data root contract:
 
-- command: `CHRONICLEX_BACKEND_COMMAND`, defaulting to `python`;
-- working directory: `CHRONICLEX_BACKEND_CWD`, defaulting to the Electron process cwd;
+- command: `CHRONICLEX_BACKEND_COMMAND`, defaulting to `python` in source/dev contexts or to a bundled runtime under `<resources>/backend/python/` when Electron passes packaged resources;
+- working directory: `CHRONICLEX_BACKEND_CWD`, defaulting to the Electron process cwd in source/dev contexts or `<resources>/backend/app/` for packaged resources;
 - API origin: `CHRONICLEX_API_BASE_URL`, which must be an explicit `http://` loopback origin with a port;
 - data root: `CHRONICLEX_HOME` when set, otherwise Electron `userData`;
 - logs: `<data-root>/logs/desktop-backend.out.log` and `<data-root>/logs/desktop-backend.err.log`;
 - readiness: `/health` must answer before the desktop window opens.
+
+Packaged managed mode uses this staged backend resource layout when no explicit command/cwd override is set:
+
+```text
+<electron resources>/backend/
+  python/python.exe          # Windows
+  python/bin/python3         # macOS/Linux
+  app/                       # installed Chronicle X backend package/runtime files
+```
+
+`CHRONICLEX_BACKEND_RESOURCE_DIR` may override the Electron resources root for release-smoke tests or custom installers. The current packaged technical-preview folder still uses external backend mode because it does not bundle this runtime yet.
 
 Unknown backend modes, non-loopback API origins, missing API ports, HTTPS managed origins, and invalid readiness timeouts fail closed. Managed mode does not by itself bundle Python or create an installer; it is the startup contract that a future packaging pipeline must wire to a bundled or installed backend runtime.
 

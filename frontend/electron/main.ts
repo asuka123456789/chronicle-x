@@ -69,6 +69,7 @@ app.whenReady().then(async () => {
   try {
     const backendBootstrap = resolveBackendBootstrapConfig({
       dataRoot: app.getPath("userData"),
+      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
     });
     if (backendBootstrap.mode === "managed") {
       managedBackendProcess = startManagedBackend(backendBootstrap.launch);

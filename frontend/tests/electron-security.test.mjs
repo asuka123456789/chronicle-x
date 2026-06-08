@@ -10,10 +10,14 @@ import {
   BACKEND_CWD_ENV,
   BACKEND_MODE_ENV,
   BACKEND_READY_TIMEOUT_MS_ENV,
+  BACKEND_RESOURCE_DIR_ENV,
+  BUNDLED_BACKEND_APP_DIRECTORY,
+  BUNDLED_BACKEND_DIRECTORY,
   DEFAULT_BACKEND_COMMAND,
   DEFAULT_BACKEND_READY_TIMEOUT_MS,
   buildManagedBackendLaunchSpec,
   resolveBackendBootstrapConfig,
+  resolvePackagedBackendRuntime,
 } from "../dist-electron/electron/backend.js";
 import {
   DEFAULT_API_BASE_URL,
@@ -141,6 +145,46 @@ test("desktop managed backend uses packaged userData unless CHRONICLEX_HOME over
   assert.equal(spec.dataRoot, path.resolve(configuredHome));
   assert.equal(spec.env.CHRONICLEX_HOME, path.resolve(configuredHome));
   assert.equal(spec.readyTimeoutMs, DEFAULT_BACKEND_READY_TIMEOUT_MS);
+});
+
+test("desktop managed backend can resolve a bundled packaged Python runtime", () => {
+  const dataRoot = path.join(os.tmpdir(), "chroniclex-packaged-user-data");
+  const resourcesPath = path.join(os.tmpdir(), "chroniclex-packaged-resources");
+  const config = resolveBackendBootstrapConfig({
+    dataRoot,
+    resourcesPath,
+    platform: "win32",
+    env: testEnv({
+      [BACKEND_MODE_ENV]: "managed",
+      CHRONICLEX_API_BASE_URL: "http://127.0.0.1:8000",
+    }),
+  });
+
+  const backendRoot = path.join(path.resolve(resourcesPath), BUNDLED_BACKEND_DIRECTORY);
+
+  assert.equal(config.mode, "managed");
+  assert.equal(config.launch.command, path.join(backendRoot, "python", "python.exe"));
+  assert.equal(config.launch.cwd, path.join(backendRoot, BUNDLED_BACKEND_APP_DIRECTORY));
+  assert.equal(config.launch.env.CHRONICLEX_HOME, path.resolve(dataRoot));
+  assert.equal(config.launch.env.CHRONICLEX_API_BASE_URL, "http://127.0.0.1:8000");
+});
+
+test("desktop packaged backend resource root can be overridden without changing command env", () => {
+  const resourcesPath = path.join(os.tmpdir(), "ignored-electron-resources");
+  const configuredResourceRoot = path.join(os.tmpdir(), "configured-backend-resources");
+  const backendRoot = path.join(path.resolve(configuredResourceRoot), BUNDLED_BACKEND_DIRECTORY);
+
+  const runtime = resolvePackagedBackendRuntime({
+    resourcesPath,
+    platform: "linux",
+    env: testEnv({ [BACKEND_RESOURCE_DIR_ENV]: configuredResourceRoot }),
+  });
+
+  assert.deepEqual(runtime, {
+    root: backendRoot,
+    command: path.join(backendRoot, "python", "bin", "python3"),
+    cwd: path.join(backendRoot, BUNDLED_BACKEND_APP_DIRECTORY),
+  });
 });
 
 test("desktop managed backend rejects ambiguous or unsupported bootstrap settings", () => {

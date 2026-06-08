@@ -100,7 +100,7 @@ The preview launcher starts `chroniclex serve-api` on a loopback host if a healt
 
 ### Distribution status
 
-The current project is ready for **source-based technical preview** workflows: a developer or internal tester can install the backend, start the loopback API, and run the Electron shell against it. It is **not yet a turnkey consumer installer**. The frontend package currently builds renderer/Electron assets and verifies security contracts, but it does not declare an Electron packaging toolchain, Windows installer target, signed release artifact, auto-update channel, or bundled Python backend bootstrap.
+The current project is ready for **technical preview** workflows: a developer or internal tester can install the backend, start the loopback API, run the Electron shell from source, or build a Windows packaged technical-preview folder with `scripts/package-desktop-preview.ps1`. It is **not yet a turnkey consumer installer**. The frontend package builds renderer/Electron assets, verifies security contracts, and can assemble a portable preview folder, but it does not yet declare a full installer/signing/update toolchain or bundle the Python backend runtime.
 
 Before handing Chronicle X to non-technical users as a double-click desktop app, add and test a release pipeline that:
 
@@ -197,12 +197,12 @@ benchmarks/                 Repeatable performance harnesses
 
 ## Documentation map
 
-- [`docs/architecture.md`](docs/architecture.md) — system boundaries, event-first architecture, API and desktop structure.
-- [`docs/collectors.md`](docs/collectors.md) — built-in collectors, plugin lifecycle, trust diagnostics, and authoring contract.
-- [`docs/distribution.md`](docs/distribution.md) — source preview, runtime data directories, and packaged-release gates.
-- [`docs/privacy-security.md`](docs/privacy-security.md) — privacy defaults, security risks, and engineering controls.
-- [`docs/examples.md`](docs/examples.md) — CLI/API examples for collection, search, reports, documents, and photos.
-- [`docs/roadmap.md`](docs/roadmap.md) — delivered foundation, hardening work, and next product problems.
+- [`docs/architecture.md`](docs/architecture.md) 鈥?system boundaries, event-first architecture, API and desktop structure.
+- [`docs/collectors.md`](docs/collectors.md) 鈥?built-in collectors, plugin lifecycle, trust diagnostics, and authoring contract.
+- [`docs/distribution.md`](docs/distribution.md) 鈥?source preview, runtime data directories, and packaged-release gates.
+- [`docs/privacy-security.md`](docs/privacy-security.md) 鈥?privacy defaults, security risks, and engineering controls.
+- [`docs/examples.md`](docs/examples.md) 鈥?CLI/API examples for collection, search, reports, documents, and photos.
+- [`docs/roadmap.md`](docs/roadmap.md) 鈥?delivered foundation, hardening work, and next product problems.
 
 ## Roadmap highlights
 
