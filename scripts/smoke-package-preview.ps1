@@ -69,15 +69,78 @@ function Get-LogTail {
   return ($content -join [Environment]::NewLine)
 }
 
+function Get-CommandOutput {
+  param(
+    [Parameter(Mandatory = $true)][scriptblock]$Command,
+    [Parameter(Mandatory = $true)][string]$MissingValue
+  )
+
+  try {
+    $output = & $Command 2>&1
+    if ($null -eq $output) {
+      return $MissingValue
+    }
+
+    $text = ($output | Out-String).Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) {
+      return $MissingValue
+    }
+
+    return $text
+  }
+  catch {
+    return "<diagnostic command failed: $($_.Exception.Message)>"
+  }
+}
+
+function Get-PortDiagnostics {
+  param([Parameter(Mandatory = $true)][int]$Port)
+
+  $escapedPort = [regex]::Escape($Port.ToString())
+  Get-CommandOutput `
+    -MissingValue "<no netstat entries for port $Port>" `
+    -Command {
+      netstat -ano |
+        Select-String -Pattern "(:$escapedPort\s)" |
+        Select-Object -First 20 |
+        ForEach-Object { $_.Line }
+    }
+}
+
+function Get-ProcessDiagnostics {
+  try {
+    $processes = Get-Process |
+      Where-Object { $_.ProcessName -match "python|electron|Chronicle|node" } |
+      Sort-Object ProcessName, Id |
+      Select-Object -First 40 Id, ProcessName, Path
+
+    if ($null -eq $processes) {
+      return "<no matching python/electron/node/chronicle processes>"
+    }
+
+    $text = ($processes | Format-Table -AutoSize | Out-String).Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) {
+      return "<no matching python/electron/node/chronicle processes>"
+    }
+
+    return $text
+  }
+  catch {
+    return "<process diagnostic failed: $($_.Exception.Message)>"
+  }
+}
+
 function Write-SmokeFailureDiagnostics {
   param(
     [Parameter(Mandatory = $true)][string]$PackagePath,
-    [Parameter(Mandatory = $true)][string]$DataRoot
+    [Parameter(Mandatory = $true)][string]$DataRoot,
+    [Parameter(Mandatory = $true)][int]$ApiPort
   )
 
   Write-Warning "Packaged preview smoke failed. Diagnostic paths:"
   Write-Warning "  package: $PackagePath"
   Write-Warning "  data root: $DataRoot"
+  Write-Warning "  API port: $ApiPort"
 
   $diagnosticFiles = @(
     (Join-Path $DataRoot "logs/desktop-package-api.out.log"),
@@ -90,6 +153,11 @@ function Write-SmokeFailureDiagnostics {
     Write-Warning "--- tail: $diagnosticFile ---"
     Write-Warning (Get-LogTail -PathValue $diagnosticFile)
   }
+
+  Write-Warning "--- netstat entries for API port $ApiPort ---"
+  Write-Warning (Get-PortDiagnostics -Port $ApiPort)
+  Write-Warning "--- matching process snapshot ---"
+  Write-Warning (Get-ProcessDiagnostics)
 }
 
 function Assert-PathExists {
@@ -529,7 +597,7 @@ try {
   Write-Host "Packaged preview smoke test passed."
 }
 catch {
-  Write-SmokeFailureDiagnostics -PackagePath $packagePath -DataRoot $resolvedDataRoot
+  Write-SmokeFailureDiagnostics -PackagePath $packagePath -DataRoot $resolvedDataRoot -ApiPort $ApiPort
   throw
 }
 finally {
