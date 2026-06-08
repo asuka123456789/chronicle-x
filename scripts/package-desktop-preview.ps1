@@ -114,6 +114,66 @@ function Copy-DirectoryContents {
   }
 }
 
+function Stop-ProcessTree {
+  param(
+    [Parameter(Mandatory = $true)][System.Diagnostics.Process]$Process,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  if ($Process.HasExited) {
+    return
+  }
+
+  $taskkill = Get-Command "taskkill.exe" -ErrorAction SilentlyContinue
+  if ($null -ne $taskkill) {
+    Write-Host "Stopping $Description process tree $($Process.Id)."
+    & $taskkill.Source /PID $Process.Id /T /F 2>$null | Out-Host
+    return
+  }
+
+  Write-Host "Stopping $Description process $($Process.Id)."
+  Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+}
+
+function Stop-PackagedElectronProcesses {
+  param([Parameter(Mandatory = $true)][string]$PackagePath)
+
+  $expectedExecutablePath = [System.IO.Path]::GetFullPath((Join-Path $PackagePath "Chronicle X.exe"))
+  $processes = @(Get-Process -Name "Chronicle X" -ErrorAction SilentlyContinue)
+  foreach ($process in $processes) {
+    $processPath = $null
+    try {
+      if (-not [string]::IsNullOrWhiteSpace($process.Path)) {
+        $processPath = [System.IO.Path]::GetFullPath($process.Path)
+      }
+    }
+    catch {
+      $processPath = $null
+    }
+
+    if (
+      [string]::IsNullOrWhiteSpace($processPath) -or
+      $processPath.Equals($expectedExecutablePath, [System.StringComparison]::OrdinalIgnoreCase)
+    ) {
+      Stop-ProcessTree -Process $process -Description "stale packaged Chronicle X"
+    }
+  }
+}
+
+function Remove-PackagePath {
+  param([Parameter(Mandatory = $true)][string]$PackagePath)
+
+  try {
+    Remove-Item -LiteralPath $PackagePath -Recurse -Force
+  }
+  catch {
+    Write-Warning "Unable to remove package path on the first attempt. Cleaning stale packaged Electron processes before retrying. $($_.Exception.Message)"
+    Stop-PackagedElectronProcesses -PackagePath $PackagePath
+    Start-Sleep -Seconds 1
+    Remove-Item -LiteralPath $PackagePath -Recurse -Force
+  }
+}
+
 function Write-JsonFile {
   param(
     [Parameter(Mandatory = $true)]$Value,
@@ -311,7 +371,7 @@ if (Test-Path -LiteralPath $packagePath) {
   if (-not $Force) {
     throw "Package path already exists: $packagePath. Pass -Force to replace it."
   }
-  Remove-Item -LiteralPath $packagePath -Recurse -Force
+  Remove-PackagePath -PackagePath $packagePath
 }
 New-Item -ItemType Directory -Force -Path $packagePath | Out-Null
 
