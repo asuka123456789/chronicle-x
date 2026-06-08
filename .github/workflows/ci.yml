@@ -35,3 +35,23 @@ jobs:
       - run: npm run typecheck
       - run: npm run security:electron
       - run: npm run build
+
+  desktop-package-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e ".[dev]"
+      - run: npm install
+        working-directory: frontend
+      - name: Smoke-test Windows packaged technical preview
+        shell: pwsh
+        run: .\scripts\smoke-package-preview.ps1 -ApiPort 8030

@@ -30,7 +30,7 @@ The repository now has a durable event-first architecture:
 - a Windows source-tree desktop preview launcher, packaged technical-preview folder generator, release manifest, and packaged artifact structure plus static security, launcher/backend, and opt-in produced-EXE rendered-readiness smoke test that starts a loopback API without pretending to be a consumer installer,
 - a runtime data directory contract that keeps default databases and logs under per-user application data instead of the repository checkout,
 - a tested Electron backend-bootstrap contract with external-preview mode and opt-in managed-backend launch specs for future packaged builds,
-- backend tests, linting, type checking, frontend type/build gates, Docker, CI, docs, examples, and benchmark harness.
+- backend tests, linting, type checking, frontend type/build gates, Windows packaged-preview smoke in CI, Docker, CI, docs, examples, and benchmark harness.
 
 ## Recently resolved
 
@@ -286,7 +286,7 @@ The repository now has a durable event-first architecture:
    - Acceptance evidence: tests prove every narrative/export path cites source events, respects document preview redaction provenance, and exposes confidence plus omission controls.
 
 5. **Future packaged Electron distribution hardening remains incomplete.**
-   - Renderer isolation, denied permissions, CSP, preload bridge scope, loopback API URL validation, navigation invariants, source-tree API startup smoke tests, packaged static security assertions, release manifest metadata/hashes, and opt-in produced-EXE rendered-readiness smoke now have automated checks.
+   - Renderer isolation, denied permissions, CSP, preload bridge scope, loopback API URL validation, navigation invariants, source-tree API startup smoke tests, packaged static security assertions, release manifest metadata/hashes, Windows CI packaged smoke, and opt-in produced-EXE rendered-readiness smoke now have automated checks.
    - A source-tree technical preview launcher, runtime data directory contract, packaged technical-preview folder generator, release manifest, packaged artifact structure plus static security, launcher/backend, and produced-EXE rendered-readiness smoke test, and managed-backend bootstrap contract exist for Windows testers, but future packaged installers still need signing/notarization, update-channel integrity, backend runtime bundling, packaged Electron UI automation that asserts specific rendered UI state, and release-build smoke tests that run against the actual packaged UI artifact rather than only source/build outputs.
    - Acceptance evidence: packaged artifacts are signed where applicable, update metadata is verified before install, packaged startup preserves the tested local API and navigation boundaries, static package checks fail on CSP/preload/main/security/backend/readiness regressions, produced-EXE readiness fails fast, and UI release smoke tests fail on any runtime renderer/preload broadening.
 

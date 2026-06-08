@@ -36,7 +36,7 @@ flowchart LR
 | Derived intelligence | Deterministic life chapters, project dormancy signals, yearly timeline analytics, local semantic search with rebuildable vector rows, and citation-backed Markdown reports. |
 | Persistence/API | SQLAlchemy persistence, normalized graph/entity indexes, repository-backed FastAPI endpoints, loopback Host/CORS guardrails, and explicit health/rebuild surfaces for derived indexes. |
 | Desktop shell | React + TypeScript + Electron + Tailwind app with native directory selection, scan progress, cancellation, evidence inspection, graph browsing, analytics, semantic search, reports, browser profile approval, CSP, and tested renderer-isolation invariants. |
-| Verification | Backend tests, ruff, mypy, frontend lint/typecheck/build gates, Electron security-contract tests, Docker assets, and GitHub Actions CI. |
+| Verification | Backend tests, ruff, mypy, frontend lint/typecheck/build gates, Electron security-contract tests, Windows packaged-preview smoke, Docker assets, and GitHub Actions CI. |
 
 ## Quick start
 
@@ -181,7 +181,7 @@ Or run the unified verifier from the repository root:
 .\scripts\verify.ps1
 ```
 
-The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, local API Host/CORS guardrails, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json), checks renderer/Electron TypeScript, builds the app, and runs Electron security-contract assertions for renderer isolation, permissions, navigation, CSP, and loopback API base URLs.
+The backend tests are the authoritative regression suite for collector behavior, event serialization, graph indexing, persistence, local API Host/CORS guardrails, API flows, semantic search, reports, and plugin trust boundaries. Frontend verification uses the Node dependencies declared in [`frontend/package.json`](frontend/package.json), checks renderer/Electron TypeScript, builds the app, and runs Electron security-contract assertions for renderer isolation, permissions, navigation, CSP, loopback API base URLs, packaged renderer path resolution, and desktop readiness markers. GitHub Actions also runs the Windows packaged-preview smoke script so package structure, static security contracts, release manifest, and backend launcher startup are checked off the developer machine.
 
 ## Repository layout
 

@@ -107,7 +107,7 @@ Start the packaged technical preview with:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1
 ```
 
-Smoke-test the packaged artifact without opening the desktop shell:
+Smoke-test the packaged artifact without opening the desktop shell; the same backend-only package smoke runs in GitHub Actions on Windows:
 
 ```powershell
 .\scripts\smoke-package-preview.ps1
