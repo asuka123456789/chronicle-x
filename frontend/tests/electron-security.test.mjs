@@ -231,6 +231,39 @@ test("desktop packaged backend resource root can be overridden without changing 
   });
 });
 
+test("desktop packaged backend runtime paths match the release layout manifest", () => {
+  const repoRoot = path.resolve(frontendRoot, "..");
+  const packageRoot = path.join(os.tmpdir(), "chroniclex-runtime-layout-package");
+  const resourcesPath = path.join(packageRoot, "resources");
+  const manifestSource = readFileSync(
+    path.join(repoRoot, "scripts", "package-desktop-preview.ps1"),
+    "utf8",
+  );
+
+  const winRuntime = resolvePackagedBackendRuntime({
+    resourcesPath,
+    platform: "win32",
+    env: testEnv(),
+  });
+  const posixRuntime = resolvePackagedBackendRuntime({
+    resourcesPath,
+    platform: "linux",
+    env: testEnv(),
+  });
+
+  const packageRelative = (absolutePath) =>
+    path.relative(packageRoot, absolutePath).replaceAll(path.sep, "/");
+
+  assert.equal(packageRelative(winRuntime.command), "resources/backend/python/python.exe");
+  assert.equal(packageRelative(posixRuntime.command), "resources/backend/python/bin/python3");
+  assert.equal(packageRelative(winRuntime.cwd), "resources/backend/app");
+  assert.equal(packageRelative(posixRuntime.cwd), "resources/backend/app");
+
+  assert.match(manifestSource, /python_command_win32\s*=\s*"resources\/backend\/python\/python\.exe"/);
+  assert.match(manifestSource, /python_command_posix\s*=\s*"resources\/backend\/python\/bin\/python3"/);
+  assert.match(manifestSource, /app_cwd\s*=\s*"resources\/backend\/app"/);
+});
+
 test("desktop managed backend rejects ambiguous or unsupported bootstrap settings", () => {
   const dataRoot = path.join(os.tmpdir(), "chroniclex-invalid-bootstrap");
 
