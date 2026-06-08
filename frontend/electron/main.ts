@@ -8,6 +8,12 @@ import {
   type ManagedBackendProcess,
 } from "./backend.js";
 import {
+  buildDesktopReadinessMarker,
+  resolveDesktopReadyFile,
+  writeDesktopReadyFile,
+} from "./readiness.js";
+import { resolveRendererDistDirectory } from "./paths.js";
+import {
   SECURE_WEB_PREFERENCES,
   SELECT_DIRECTORY_CHANNEL,
   denyPermissionRequest,
@@ -21,7 +27,7 @@ const devServerUrl =
   process.env.VITE_DEV_SERVER_URL === undefined
     ? undefined
     : normalizeLoopbackHttpOrigin(process.env.VITE_DEV_SERVER_URL, "VITE_DEV_SERVER_URL");
-const appDistDirectory = path.join(__dirname, "../dist");
+const appDistDirectory = resolveRendererDistDirectory(__dirname);
 let managedBackendProcess: ManagedBackendProcess | undefined;
 
 function openExternalHttp(url: string): void {
@@ -63,6 +69,13 @@ async function createWindow() {
   } else {
     await window.loadFile(path.join(appDistDirectory, "index.html"));
   }
+  writeDesktopReadyFile({
+    readyFilePath: resolveDesktopReadyFile(),
+    marker: buildDesktopReadinessMarker({
+      loadedUrl: window.webContents.getURL(),
+      packaged: app.isPackaged,
+    }),
+  });
 }
 
 app.whenReady().then(async () => {

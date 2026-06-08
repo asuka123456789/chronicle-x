@@ -20,6 +20,13 @@ import {
   resolvePackagedBackendRuntime,
 } from "../dist-electron/electron/backend.js";
 import {
+  DESKTOP_READY_FILE_ENV,
+  buildDesktopReadinessMarker,
+  resolveDesktopReadyFile,
+  writeDesktopReadyFile,
+} from "../dist-electron/electron/readiness.js";
+import { resolveRendererDistDirectory } from "../dist-electron/electron/paths.js";
+import {
   DEFAULT_API_BASE_URL,
   SECURE_WEB_PREFERENCES,
   SELECT_DIRECTORY_CHANNEL,
@@ -253,6 +260,11 @@ test("packaged navigation is limited to the built dist directory", () => {
   assert.equal(isAllowedAppNavigation("https://example.com", boundary), false);
 });
 
+test("packaged main process resolves renderer dist beside dist-electron", () => {
+  const electronMainDirectory = path.join(frontendRoot, "dist-electron", "electron");
+  assert.equal(resolveRendererDistDirectory(electronMainDirectory), path.join(frontendRoot, "dist"));
+});
+
 test("denied navigations are opened externally only for http(s) URLs", () => {
   assert.equal(isExternalHttpNavigation("https://example.com"), true);
   assert.equal(isExternalHttpNavigation("http://example.com"), true);
@@ -271,4 +283,30 @@ test("index document carries a restrictive packaged-app CSP", () => {
   assert.match(indexHtml, /http:\/\/127\.0\.0\.1:8000/);
   assert.match(indexHtml, /http:\/\/localhost:8000/);
   assert.match(indexHtml, /http:\/\/\[::1\]:8000/);
+});
+
+test("desktop readiness marker is explicit and machine-readable", () => {
+  const readyFilePath = path.join(os.tmpdir(), "chroniclex-desktop-ready", "ready.json");
+  const marker = buildDesktopReadinessMarker({
+    loadedUrl: "file:///chroniclex/dist/index.html",
+    packaged: true,
+    pid: 1234,
+    now: new Date("2026-01-02T03:04:05.000Z"),
+  });
+
+  assert.equal(DESKTOP_READY_FILE_ENV, "CHRONICLEX_DESKTOP_READY_FILE");
+  assert.equal(resolveDesktopReadyFile(""), undefined);
+  assert.equal(resolveDesktopReadyFile("   "), undefined);
+  assert.equal(resolveDesktopReadyFile(readyFilePath), path.resolve(readyFilePath));
+  assert.deepEqual(marker, {
+    status: "ready",
+    loadedUrl: "file:///chroniclex/dist/index.html",
+    packaged: true,
+    pid: 1234,
+    timestampUtc: "2026-01-02T03:04:05.000Z",
+  });
+
+  writeDesktopReadyFile({ readyFilePath, marker });
+  const writtenMarker = JSON.parse(readFileSync(readyFilePath, "utf8"));
+  assert.deepEqual(writtenMarker, marker);
 });

@@ -153,11 +153,15 @@ function Assert-PackagedElectronSecurityFiles {
   param([Parameter(Mandatory = $true)][string]$PathValue)
 
   $mainPath = Join-Path $PathValue "resources/app/dist-electron/electron/main.js"
+  $pathsPath = Join-Path $PathValue "resources/app/dist-electron/electron/paths.js"
   $preloadPath = Join-Path $PathValue "resources/app/dist-electron/electron/preload.js"
+  $readinessPath = Join-Path $PathValue "resources/app/dist-electron/electron/readiness.js"
   $securityPath = Join-Path $PathValue "resources/app/dist-electron/electron/security.js"
   $backendPath = Join-Path $PathValue "resources/app/dist-electron/electron/backend.js"
 
   Assert-FileContains -PathValue $mainPath -Needle "SECURE_WEB_PREFERENCES" -Description "Packaged Electron main entry"
+  Assert-FileContains -PathValue $mainPath -Needle "writeDesktopReadyFile" -Description "Packaged Electron main entry"
+  Assert-FileContains -PathValue $mainPath -Needle "resolveRendererDistDirectory" -Description "Packaged Electron main entry"
   Assert-FileContains -PathValue $mainPath -Needle "setPermissionRequestHandler" -Description "Packaged Electron main entry"
   Assert-FileContains -PathValue $mainPath -Needle "setWindowOpenHandler" -Description "Packaged Electron main entry"
   Assert-FileContains -PathValue $mainPath -Needle "isAllowedAppNavigation" -Description "Packaged Electron main entry"
@@ -168,6 +172,11 @@ function Assert-PackagedElectronSecurityFiles {
   Assert-FileContains -PathValue $preloadPath -Needle "selectDirectory" -Description "Packaged Electron preload entry"
   Assert-FileDoesNotContain -PathValue $preloadPath -Needle "ipcRenderer.send(" -Description "Packaged Electron preload entry"
   Assert-FileDoesNotContain -PathValue $preloadPath -Needle "ipcRenderer.on(" -Description "Packaged Electron preload entry"
+
+  Assert-FileContains -PathValue $pathsPath -Needle "../../dist" -Description "Packaged Electron path module"
+  Assert-FileContains -PathValue $readinessPath -Needle "CHRONICLEX_DESKTOP_READY_FILE" -Description "Packaged desktop readiness module"
+  Assert-FileContains -PathValue $readinessPath -Needle "status" -Description "Packaged desktop readiness module"
+  Assert-FileContains -PathValue $readinessPath -Needle "loadedUrl" -Description "Packaged desktop readiness module"
 
   Assert-FileContains -PathValue $securityPath -Needle "nodeIntegration: false" -Description "Packaged Electron security module"
   Assert-FileContains -PathValue $securityPath -Needle "contextIsolation: true" -Description "Packaged Electron security module"
@@ -213,7 +222,9 @@ function Assert-ReleaseManifest {
     "resources/app/package.json",
     "resources/app/dist/index.html",
     "resources/app/dist-electron/electron/main.js",
+    "resources/app/dist-electron/electron/paths.js",
     "resources/app/dist-electron/electron/preload.js",
+    "resources/app/dist-electron/electron/readiness.js",
     "resources/app/dist-electron/electron/security.js",
     "resources/app/dist-electron/electron/backend.js"
   )
@@ -263,7 +274,9 @@ function Assert-PackagedPreviewStructure {
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/package.json") -Description "Packaged app manifest"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist/index.html") -Description "Packaged renderer entry"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/main.js") -Description "Packaged Electron main entry"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/paths.js") -Description "Packaged Electron path module"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/preload.js") -Description "Packaged Electron preload entry"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/readiness.js") -Description "Packaged desktop readiness module"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/backend.js") -Description "Packaged backend bootstrap module"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/security.js") -Description "Packaged Electron security module"
   Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "locales") -Description "Electron locale directory"

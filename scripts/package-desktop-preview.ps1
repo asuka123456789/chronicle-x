@@ -179,7 +179,9 @@ function Write-ReleaseManifest {
     "resources/app/package.json",
     "resources/app/dist/index.html",
     "resources/app/dist-electron/electron/main.js",
+    "resources/app/dist-electron/electron/paths.js",
     "resources/app/dist-electron/electron/preload.js",
+    "resources/app/dist-electron/electron/readiness.js",
     "resources/app/dist-electron/electron/security.js",
     "resources/app/dist-electron/electron/backend.js"
   )

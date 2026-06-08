@@ -156,12 +156,48 @@ $(Get-LogTail -Path $StderrLog)
 "@
 }
 
+function Wait-DesktopReady {
+  param(
+    [Parameter(Mandatory = $true)][string]$ReadyFilePath,
+    [Parameter(Mandatory = $true)][System.Diagnostics.Process]$Process,
+    [Parameter(Mandatory = $true)][int]$TimeoutSeconds
+  )
+
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    if ($Process.HasExited) {
+      throw "Packaged desktop shell exited during startup smoke test with code $($Process.ExitCode)."
+    }
+    if (Test-Path -LiteralPath $ReadyFilePath) {
+      $marker = Get-Content -LiteralPath $ReadyFilePath -Raw | ConvertFrom-Json
+      if ($marker.status -ne "ready") {
+        throw "Packaged desktop readiness marker has unexpected status: $($marker.status)"
+      }
+      if ([string]::IsNullOrWhiteSpace($marker.loadedUrl)) {
+        throw "Packaged desktop readiness marker is missing loadedUrl."
+      }
+      if ($marker.packaged -ne $true) {
+        throw "Packaged desktop readiness marker did not come from a packaged Electron app."
+      }
+      Write-Host "Packaged desktop shell reported ready at $($marker.loadedUrl)."
+      return
+    }
+    Start-Sleep -Milliseconds 250
+  }
+
+  throw "Packaged desktop shell did not write readiness marker within $TimeoutSeconds seconds: $ReadyFilePath"
+}
+
 function Set-EnvValue {
   param(
     [Parameter(Mandatory = $true)][string]$Name,
-    [Parameter(Mandatory = $true)][string]$Value
+    [AllowNull()][string]$Value
   )
 
+  if ($null -eq $Value) {
+    Remove-Item -Path "Env:$Name" -ErrorAction SilentlyContinue
+    return
+  }
   Set-Item -Path "Env:$Name" -Value $Value
 }
 
@@ -243,17 +279,28 @@ $previousEnv = @{
   CHRONICLEX_API_BIND_HOST = $env:CHRONICLEX_API_BIND_HOST
   CHRONICLEX_API_BASE_URL = $env:CHRONICLEX_API_BASE_URL
   CHRONICLEX_DESKTOP_BACKEND_MODE = $env:CHRONICLEX_DESKTOP_BACKEND_MODE
+  CHRONICLEX_DESKTOP_READY_FILE = $env:CHRONICLEX_DESKTOP_READY_FILE
 }
 
 $apiProcess = $null
 $appProcess = $null
 $startedApi = $false
+$desktopReadyFile = Join-Path $dataRootFullPath "desktop-ready.json"
 try {
   Set-EnvValue -Name "CHRONICLEX_HOME" -Value $dataRootFullPath
   Set-EnvValue -Name "CHRONICLEX_DB" -Value $databaseFullPath
   Set-EnvValue -Name "CHRONICLEX_API_BIND_HOST" -Value $apiBindHost
   Set-EnvValue -Name "CHRONICLEX_API_BASE_URL" -Value $apiOrigin
   Set-EnvValue -Name "CHRONICLEX_DESKTOP_BACKEND_MODE" -Value "external"
+  if ($DesktopSmokeTest) {
+    Set-EnvValue -Name "CHRONICLEX_DESKTOP_READY_FILE" -Value $desktopReadyFile
+    if (Test-Path -LiteralPath $desktopReadyFile) {
+      Remove-Item -LiteralPath $desktopReadyFile -Force
+    }
+  }
+  else {
+    Set-EnvValue -Name "CHRONICLEX_DESKTOP_READY_FILE" -Value $null
+  }
 
   if (Test-ApiHealth -ApiOrigin $apiOrigin) {
     Write-Host "Using existing healthy Chronicle X API at $apiOrigin."
@@ -286,11 +333,10 @@ try {
         -WorkingDirectory $PSScriptRoot `
         -PassThru
 
-      Start-Sleep -Seconds $DesktopStartupTimeoutSeconds
-      if ($appProcess.HasExited) {
-        throw "Packaged desktop shell exited during startup smoke test with code $($appProcess.ExitCode)."
-      }
-      Write-Host "Packaged desktop shell stayed alive for $DesktopStartupTimeoutSeconds seconds."
+      Wait-DesktopReady `
+        -ReadyFilePath $desktopReadyFile `
+        -Process $appProcess `
+        -TimeoutSeconds $DesktopStartupTimeoutSeconds
     }
     Write-Host "Smoke test complete. Chronicle X API became healthy at $apiOrigin."
   }
