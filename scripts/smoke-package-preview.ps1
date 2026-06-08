@@ -74,6 +74,48 @@ function Assert-PathMissing {
   }
 }
 
+function Get-FileSha256 {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  $stream = [System.IO.File]::OpenRead($PathValue)
+  $sha256 = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $hashBytes = $sha256.ComputeHash($stream)
+    return [System.BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()
+  }
+  finally {
+    $sha256.Dispose()
+    $stream.Dispose()
+  }
+}
+
+function Assert-ManifestArtifactMatchesFile {
+  param(
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)]$Entry
+  )
+
+  if ([string]::IsNullOrWhiteSpace($Entry.path)) {
+    throw "Release manifest key artifact is missing a path."
+  }
+  if ([System.IO.Path]::IsPathRooted([string]$Entry.path)) {
+    throw "Release manifest key artifact path must be package-relative: $($Entry.path)"
+  }
+
+  $artifactPath = Join-Path $PackagePath ([string]$Entry.path)
+  Assert-PathExists -PathValue $artifactPath -Description "Release manifest key artifact"
+
+  $file = Get-Item -LiteralPath $artifactPath
+  if ([int64]$Entry.bytes -ne [int64]$file.Length) {
+    throw "Release manifest key artifact size mismatch for $($Entry.path): manifest=$($Entry.bytes) actual=$($file.Length)"
+  }
+
+  $actualSha256 = Get-FileSha256 -PathValue $artifactPath
+  if ([string]$Entry.sha256 -ne $actualSha256) {
+    throw "Release manifest key artifact sha256 mismatch for $($Entry.path): manifest=$($Entry.sha256) actual=$actualSha256"
+  }
+}
+
 function Assert-DirectoryHasFiles {
   param(
     [Parameter(Mandatory = $true)][string]$PathValue,
@@ -243,6 +285,7 @@ function Assert-ReleaseManifest {
     if (-not ($entry.sha256 -match "^[0-9a-f]{64}$")) {
       throw "Release manifest key artifact has invalid sha256: $artifactPath"
     }
+    Assert-ManifestArtifactMatchesFile -PackagePath $PathValue -Entry $entry
   }
 }
 
