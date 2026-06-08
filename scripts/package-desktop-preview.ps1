@@ -55,9 +55,24 @@ function Resolve-ElectronExecutable {
   $nodePath = Resolve-CommandPath -Candidates @("node")
   Push-Location $FrontendRoot
   try {
-    $electronPath = (& $nodePath -e "process.stdout.write(require('electron'))")
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($electronPath)) {
+    $electronOutput = @(& $nodePath -e "console.log(JSON.stringify(require('electron')))")
+    if ($LASTEXITCODE -ne 0) {
       throw "Unable to resolve Electron runtime. Run npm install in frontend and ensure Electron's postinstall download completed."
+    }
+    $electronPath = $null
+    foreach ($line in ($electronOutput | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 5)) {
+      try {
+        $candidatePath = $line | ConvertFrom-Json
+        if (-not [string]::IsNullOrWhiteSpace($candidatePath)) {
+          $electronPath = [string]$candidatePath
+        }
+      }
+      catch {
+        continue
+      }
+    }
+    if ([string]::IsNullOrWhiteSpace($electronPath)) {
+      throw "Unable to parse Electron runtime path from node output: $($electronOutput -join ' | ')"
     }
   }
   finally {
