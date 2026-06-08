@@ -50,6 +50,99 @@ function Invoke-Checked {
   }
 }
 
+function Assert-PathExists {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  if (-not (Test-Path -LiteralPath $PathValue)) {
+    throw "$Description is missing: $PathValue"
+  }
+}
+
+function Assert-PathMissing {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  if (Test-Path -LiteralPath $PathValue) {
+    throw "$Description must not be packaged: $PathValue"
+  }
+}
+
+function Assert-DirectoryHasFiles {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  Assert-PathExists -PathValue $PathValue -Description $Description
+  $firstFile = Get-ChildItem -LiteralPath $PathValue -File -Recurse -Force | Select-Object -First 1
+  if ($null -eq $firstFile) {
+    throw "$Description must contain files: $PathValue"
+  }
+}
+
+function Assert-PackageManifest {
+  param([Parameter(Mandatory = $true)][string]$ManifestPath)
+
+  Assert-PathExists -PathValue $ManifestPath -Description "Packaged app manifest"
+  $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+  if ($manifest.name -ne "chroniclex-desktop-package") {
+    throw "Packaged app manifest has unexpected name: $($manifest.name)"
+  }
+  if ($manifest.type -ne "module") {
+    throw "Packaged app manifest must preserve ESM module type, got: $($manifest.type)"
+  }
+  if ($manifest.main -ne "dist-electron/electron/main.js") {
+    throw "Packaged app manifest points to unexpected main entry: $($manifest.main)"
+  }
+}
+
+function Assert-NoRuntimeStateInPackage {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  Assert-PathMissing -PathValue (Join-Path $PathValue ".chroniclex") -Description "Repository-local runtime directory"
+  Assert-PathMissing -PathValue (Join-Path $PathValue "chroniclex.sqlite3") -Description "SQLite runtime database"
+  Assert-PathMissing -PathValue (Join-Path $PathValue "desktop-preview-api.out.log") -Description "Desktop preview stdout log"
+  Assert-PathMissing -PathValue (Join-Path $PathValue "desktop-preview-api.err.log") -Description "Desktop preview stderr log"
+
+  $runtimeFiles = Get-ChildItem -LiteralPath $PathValue -Recurse -Force -File |
+    Where-Object {
+      $_.Name -match '\.(sqlite3|sqlite|db)$' -or
+      $_.Name -in @("desktop-preview-api.out.log", "desktop-preview-api.err.log", "desktop-package-api.out.log", "desktop-package-api.err.log")
+    }
+  if ($null -ne ($runtimeFiles | Select-Object -First 1)) {
+    $paths = ($runtimeFiles | Select-Object -First 10 | ForEach-Object { $_.FullName }) -join [Environment]::NewLine
+    throw "Packaged preview must not contain runtime databases or launcher logs:$([Environment]::NewLine)$paths"
+  }
+}
+
+function Assert-PackagedPreviewStructure {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  Write-Host "Checking packaged preview artifact structure..."
+
+  Assert-PathExists -PathValue (Join-Path $PathValue "Chronicle X.exe") -Description "Packaged Electron executable"
+  Assert-PathExists -PathValue (Join-Path $PathValue "Start-ChronicleX.ps1") -Description "Packaged preview launcher"
+  Assert-PathExists -PathValue (Join-Path $PathValue "README.txt") -Description "Packaged preview README"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources.pak") -Description "Electron resources archive"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/package.json") -Description "Packaged app manifest"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist/index.html") -Description "Packaged renderer entry"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/main.js") -Description "Packaged Electron main entry"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/preload.js") -Description "Packaged Electron preload entry"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/backend.js") -Description "Packaged backend bootstrap module"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/security.js") -Description "Packaged Electron security module"
+  Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "locales") -Description "Electron locale directory"
+  Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "resources/app/dist/assets") -Description "Packaged renderer assets"
+  Assert-PackageManifest -ManifestPath (Join-Path $PathValue "resources/app/package.json")
+  Assert-NoRuntimeStateInPackage -PathValue $PathValue
+
+  Write-Host "Packaged preview artifact structure is valid."
+}
+
 if ($ApiPort -lt 1 -or $ApiPort -gt 65535) {
   throw "ApiPort must be between 1 and 65535, got: $ApiPort"
 }
@@ -100,6 +193,7 @@ try {
   if (-not (Test-Path -LiteralPath $launcherPath)) {
     throw "Packaged preview launcher is missing: $launcherPath"
   }
+  Assert-PackagedPreviewStructure -PathValue $packagePath
 
   Invoke-Checked `
     -Description "Smoke-testing packaged preview launcher/backend startup" `

@@ -120,7 +120,7 @@ cd frontend
 npm run package:preview:win:smoke
 ```
 
-The package-local launcher can still be smoke-tested directly when a package already exists:
+The repository smoke script also checks package structure before starting the backend: `Chronicle X.exe`, `Start-ChronicleX.ps1`, Electron `resources/app/package.json`, renderer assets, Electron main/preload/backend/security modules, Electron locale files, and absence of repository-local runtime databases/logs. The package-local launcher can still be smoke-tested directly when a package already exists:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>

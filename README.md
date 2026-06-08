@@ -100,7 +100,7 @@ The preview launcher starts `chroniclex serve-api` on a loopback host if a healt
 
 ### Distribution status
 
-The current project is ready for **technical preview** workflows: a developer or internal tester can install the backend, start the loopback API, run the Electron shell from source, build a Windows packaged technical-preview folder with `scripts/package-desktop-preview.ps1`, or run the packaged launcher/backend smoke test with `scripts/smoke-package-preview.ps1`. It is **not yet a turnkey consumer installer**. The frontend package builds renderer/Electron assets, verifies security contracts, and can assemble a portable preview folder, but it does not yet declare a full installer/signing/update toolchain or bundle the Python backend runtime.
+The current project is ready for **technical preview** workflows: a developer or internal tester can install the backend, start the loopback API, run the Electron shell from source, build a Windows packaged technical-preview folder with `scripts/package-desktop-preview.ps1`, or run the packaged artifact structure plus launcher/backend smoke test with `scripts/smoke-package-preview.ps1`. It is **not yet a turnkey consumer installer**. The frontend package builds renderer/Electron assets, verifies security contracts, and can assemble a portable preview folder, but it does not yet declare a full installer/signing/update toolchain or bundle the Python backend runtime.
 
 Before handing Chronicle X to non-technical users as a double-click desktop app, add and test a release pipeline that:
 
