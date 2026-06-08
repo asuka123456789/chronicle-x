@@ -327,6 +327,8 @@ function Assert-PackagedReadme {
   param([Parameter(Mandatory = $true)][string]$ReadmePath)
 
   Assert-FileContains -PathValue $ReadmePath -Needle "chroniclex-win32-x64-technical-preview" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "Python 3.11+" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "not a consumer installer" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "-DesktopSmokeTest" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "rendererProbe.documentTitle" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "rendererProbe.hasRootElement" -Description "Packaged preview README"
@@ -415,6 +417,24 @@ function Assert-ReleaseManifest {
   }
   if ($manifest.launcher -ne "Start-ChronicleX.ps1") {
     throw "Release manifest launcher is unexpected: $($manifest.launcher)"
+  }
+  if ($manifest.technical_preview -ne $true) {
+    throw "Release manifest must identify this package as a technical preview."
+  }
+  if ($manifest.consumer_installer -ne $false) {
+    throw "Release manifest must not identify this package as a consumer installer."
+  }
+  if ($manifest.requires_preinstalled_backend -ne $true) {
+    throw "Release manifest must record the external backend prerequisite."
+  }
+  if ($manifest.requires_python -ne ">=3.11") {
+    throw "Release manifest must record the Python prerequisite, got: $($manifest.requires_python)"
+  }
+  if ($manifest.default_data_root_win32 -ne "%LOCALAPPDATA%/ChronicleX") {
+    throw "Release manifest has unexpected Windows data-root contract: $($manifest.default_data_root_win32)"
+  }
+  if ([string]::IsNullOrWhiteSpace([string]$manifest.backend_install_hint)) {
+    throw "Release manifest must include a backend install hint for external-backend previews."
   }
   if ($manifest.file_count -lt 1 -or $manifest.total_bytes -lt 1) {
     throw "Release manifest must include positive file_count and total_bytes."

@@ -279,6 +279,12 @@ function Write-ReleaseManifest {
     platform = "win32-x64"
     app_executable = $AppExecutableName
     launcher = "Start-ChronicleX.ps1"
+    technical_preview = $true
+    consumer_installer = $false
+    requires_preinstalled_backend = $true
+    requires_python = ">=3.11"
+    default_data_root_win32 = "%LOCALAPPDATA%/ChronicleX"
+    backend_install_hint = "Install Chronicle X into the active Python environment before launching this external-backend technical preview."
     backend_mode = "external"
     bundled_python = $false
     renderer_asset_base = "relative_file"
@@ -427,7 +433,7 @@ What this package is not yet:
   - not a consumer uninstall/migration flow.
 
 Backend prerequisite:
-  The Python backend must already be installed in the active Python environment. From a Chronicle X repository checkout, run:
+  Python 3.11+ and the Chronicle X backend must already be installed in the active Python environment. From a Chronicle X repository checkout, run:
   python -m pip install -e <repo-root>
 
 Runtime data:
@@ -447,6 +453,7 @@ Optional desktop readiness smoke:
 
 Useful troubleshooting files:
   - RELEASE-MANIFEST.json records package metadata and key artifact SHA-256 hashes.
+    It also records that this artifact is a technical preview, not a consumer installer, and that it requires a preinstalled Python backend.
     It also records the relative file:// renderer asset contract and optional desktop DOM readiness probe expectations.
   - resources\backend\BACKEND-RUNTIME-LAYOUT.json records the future bundled-backend layout contract.
   - Launcher/backend logs are written under the selected data root, not inside this package folder:

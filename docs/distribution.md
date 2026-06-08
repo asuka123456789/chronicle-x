@@ -143,6 +143,7 @@ or from the frontend workspace:
 ```powershell
 cd frontend
 npm run package:preview:win:smoke
+npm run package:preview:win:verify-existing  # verify an already built/downloaded package folder
 npm run package:preview:win:smoke:ui  # opt-in produced-EXE rendered-readiness smoke
 ```
 
@@ -153,7 +154,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -Smok
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DesktopSmokeTest -DataRoot <temp-path>
 ```
 
-The package includes `RELEASE-MANIFEST.json`, a machine-readable manifest with schema version, package name, source commit when available, external-backend/bundled-Python flags, relative file renderer asset contract, optional desktop readiness probe expectations, total file count/bytes, and SHA-256 entries for the key launch/security/readiness artifacts. The smoke gate independently recomputes those key hashes plus the package totals so the manifest is evidence about the artifact, not just packager intent. The package-local `README.txt` records quick start, backend prerequisites, runtime-data isolation, smoke-test commands, GitHub Actions artifact identity, `desktop-ready.json.rendererProbe` troubleshooting fields, and the current non-installer limitations. Repository smoke failures should be triaged from the emitted data-root diagnostics first, especially `<data-root>/desktop-package-startup.json`, `<data-root>/logs/desktop-package-api.err.log`, `<data-root>/desktop-ready.json`, `<data-root>/desktop-ready.json.log`, the target-port `netstat` section, and the matching-process snapshot. This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
+The package includes `RELEASE-MANIFEST.json`, a machine-readable manifest with schema version, package name, source commit when available, technical-preview/non-installer flags, external-backend/bundled-Python flags, preinstalled-backend/Python prerequisites, relative file renderer asset contract, optional desktop readiness probe expectations, total file count/bytes, and SHA-256 entries for the key launch/security/readiness artifacts. The smoke gate independently recomputes those key hashes plus the package totals and asserts the preview/prerequisite fields, so the manifest is evidence about the artifact, not just packager intent. The package-local `README.txt` records quick start, backend prerequisites, runtime-data isolation, smoke-test commands, GitHub Actions artifact identity, `desktop-ready.json.rendererProbe` troubleshooting fields, and the current non-installer limitations. Repository smoke failures should be triaged from the emitted data-root diagnostics first, especially `<data-root>/desktop-package-startup.json`, `<data-root>/logs/desktop-package-api.err.log`, `<data-root>/desktop-ready.json`, `<data-root>/desktop-ready.json.log`, the target-port `netstat` section, and the matching-process snapshot. This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
 
 ```powershell
 python -m pip install -e <repo-root>
