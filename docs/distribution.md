@@ -66,6 +66,52 @@ Managed mode builds a backend launch spec from the same loopback API origin and 
 
 Unknown backend modes, non-loopback API origins, missing API ports, HTTPS managed origins, and invalid readiness timeouts fail closed. Managed mode does not by itself bundle Python or create an installer; it is the startup contract that a future packaging pipeline must wire to a bundled or installed backend runtime.
 
+
+## Windows technical-preview package
+
+The first packaged milestone is a **Windows technical-preview folder**, not a consumer installer. It packages the built Electron runtime and renderer into a portable directory and adds a launcher that starts the already-installed Python backend before opening the desktop shell.
+
+Build it from a Windows checkout with frontend dependencies installed:
+
+```powershell
+.\scripts\package-desktop-preview.ps1 -Force
+```
+
+or from the frontend workspace:
+
+```powershell
+cd frontend
+npm run package:preview:win -- -Force
+```
+
+The output defaults to:
+
+```text
+release/ChronicleX-win32-x64-technical-preview/
+```
+
+Start the packaged technical preview with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1
+```
+
+Smoke-test the packaged launcher without opening the desktop shell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>
+```
+
+This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
+
+```powershell
+python -m pip install -e <repo-root>
+```
+
+The package launcher keeps the same loopback and runtime-data contract as `scripts/start-desktop-preview.ps1`: it sets `CHRONICLEX_API_BASE_URL`, uses external backend mode, stores data under `%LOCALAPPDATA%\ChronicleX` by default, writes backend logs under the runtime data root, and cleans up the API process that it starts. Its `-SmokeTest` mode verifies packaged launcher/backend startup without opening the desktop UI.
+
+This milestone intentionally avoids pretending to be a final release. It does not bundle Python, sign an installer, or provide auto-update. The next packaging milestone should replace the external-backend launcher with a managed bundled runtime and add a packaged-artifact smoke test that launches the produced artifact.
+
 ## Packaged-release gates
 
 Before Chronicle X is handed to non-technical users as a packaged desktop app, the release pipeline must prove:
