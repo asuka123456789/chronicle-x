@@ -66,3 +66,9 @@ jobs:
       - name: Smoke-test Windows packaged technical preview
         shell: pwsh
         run: .\scripts\smoke-package-preview.ps1 -ApiPort 8030
+      - name: Upload Windows technical-preview package
+        uses: actions/upload-artifact@v4
+        with:
+          name: chroniclex-win32-x64-technical-preview
+          path: release/ChronicleX-win32-x64-technical-preview
+          if-no-files-found: error

@@ -14,6 +14,8 @@ The current verified path is:
 
 This is suitable for technical testers who can work from a repository checkout. It is not yet a double-click installer, signed release, auto-updating app, or bundled Python backend runtime.
 
+The Windows CI job uploads the same smoke-tested folder as the `chroniclex-win32-x64-technical-preview` artifact after the package smoke gate passes. That artifact is a verified technical-preview folder, not an installer; it still requires the Python backend prerequisite described below.
+
 ## Runtime data locations
 
 Runtime state must not implicitly depend on the repository checkout. The default data contract is:
