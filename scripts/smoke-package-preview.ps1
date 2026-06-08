@@ -116,6 +116,25 @@ function Assert-ManifestArtifactMatchesFile {
   }
 }
 
+function Get-ReleaseManifestFileStats {
+  param(
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)][string]$ManifestPath
+  )
+
+  $files = @(Get-ChildItem -LiteralPath $PackagePath -File -Recurse -Force |
+    Where-Object { -not $_.FullName.Equals($ManifestPath, [System.StringComparison]::OrdinalIgnoreCase) })
+  $totalBytes = [int64]0
+  foreach ($file in $files) {
+    $totalBytes += [int64]$file.Length
+  }
+
+  return [ordered]@{
+    file_count = $files.Count
+    total_bytes = $totalBytes
+  }
+}
+
 function Assert-DirectoryHasFiles {
   param(
     [Parameter(Mandatory = $true)][string]$PathValue,
@@ -257,6 +276,13 @@ function Assert-ReleaseManifest {
   }
   if ($manifest.file_count -lt 1 -or $manifest.total_bytes -lt 1) {
     throw "Release manifest must include positive file_count and total_bytes."
+  }
+  $actualStats = Get-ReleaseManifestFileStats -PackagePath $PathValue -ManifestPath $manifestPath
+  if ([int64]$manifest.file_count -ne [int64]$actualStats.file_count) {
+    throw "Release manifest file_count mismatch: manifest=$($manifest.file_count) actual=$($actualStats.file_count)"
+  }
+  if ([int64]$manifest.total_bytes -ne [int64]$actualStats.total_bytes) {
+    throw "Release manifest total_bytes mismatch: manifest=$($manifest.total_bytes) actual=$($actualStats.total_bytes)"
   }
 
   $requiredArtifacts = @(
