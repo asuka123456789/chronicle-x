@@ -3,9 +3,17 @@ import path from "node:path";
 
 export const DESKTOP_READY_FILE_ENV = "CHRONICLEX_DESKTOP_READY_FILE";
 
+export interface DesktopRendererProbe {
+  readonly documentTitle: string;
+  readonly headlineText: string;
+  readonly mainTextPreview: string;
+  readonly hasRootElement: boolean;
+}
+
 export interface DesktopReadyMarker {
   readonly status: "ready";
   readonly loadedUrl: string;
+  readonly rendererProbe: DesktopRendererProbe;
   readonly packaged: boolean;
   readonly pid: number;
   readonly timestampUtc: string;
@@ -31,6 +39,7 @@ export function resolveDesktopReadyFile(rawPath = process.env[DESKTOP_READY_FILE
 
 export function buildDesktopReadinessMarker(input: {
   readonly loadedUrl: string;
+  readonly rendererProbe: DesktopRendererProbe;
   readonly packaged: boolean;
   readonly pid?: number;
   readonly now?: Date;
@@ -38,6 +47,7 @@ export function buildDesktopReadinessMarker(input: {
   return {
     status: "ready",
     loadedUrl: input.loadedUrl,
+    rendererProbe: input.rendererProbe,
     packaged: input.packaged,
     pid: input.pid ?? process.pid,
     timestampUtc: (input.now ?? new Date()).toISOString(),

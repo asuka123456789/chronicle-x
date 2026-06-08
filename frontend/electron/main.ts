@@ -12,6 +12,7 @@ import {
   buildDesktopReadinessErrorMarker,
   buildDesktopReadinessMarker,
   resolveDesktopReadyFile,
+  type DesktopRendererProbe,
   writeDesktopReadyFile,
 } from "./readiness.js";
 import { ELECTRON_MAIN_DIR_ENV, resolveRendererDistDirectory } from "./paths.js";
@@ -58,6 +59,34 @@ function reportFatalStartupError(title: string, error: unknown): void {
   app.quit();
 }
 
+async function collectRendererProbe(window: BrowserWindow): Promise<DesktopRendererProbe> {
+  return window.webContents.executeJavaScript(
+    `new Promise((resolve) => {
+      const deadline = Date.now() + 5000;
+      const snapshot = () => {
+        const headline = document.querySelector("main h1");
+        const main = document.querySelector("main");
+        return {
+          documentTitle: document.title,
+          headlineText: headline?.textContent?.trim() ?? "",
+          mainTextPreview: main?.textContent?.replace(/\\s+/g, " ").trim().slice(0, 500) ?? "",
+          hasRootElement: Boolean(document.getElementById("root"))
+        };
+      };
+      const poll = () => {
+        const probe = snapshot();
+        if (probe.headlineText || Date.now() >= deadline) {
+          resolve(probe);
+          return;
+        }
+        setTimeout(poll, 100);
+      };
+      poll();
+    })`,
+    true,
+  );
+}
+
 async function createWindow() {
   const readyFilePath = resolveDesktopReadyFile();
   const appDistDirectory = resolveRendererDistDirectory({
@@ -95,11 +124,12 @@ async function createWindow() {
   });
 
   let readinessWritten = false;
-  const writeReadyMarker = (stage: string): void => {
+  const writeReadyMarker = async (stage: string): Promise<void> => {
     if (readinessWritten) {
       return;
     }
     readinessWritten = true;
+    const rendererProbe = await collectRendererProbe(window);
     appendDesktopReadinessTrace({
       readyFilePath,
       message: `createWindow:ready:${stage}:${window.webContents.getURL()}`,
@@ -108,6 +138,7 @@ async function createWindow() {
       readyFilePath,
       marker: buildDesktopReadinessMarker({
         loadedUrl: window.webContents.getURL(),
+        rendererProbe,
         packaged: app.isPackaged,
       }),
     });
@@ -117,16 +148,17 @@ async function createWindow() {
   const readinessPromise = new Promise<void>((resolve, reject) => {
     rejectReadiness = reject;
     window.webContents.once("dom-ready", () => {
-      writeReadyMarker("dom-ready");
-      resolve();
+      appendDesktopReadinessTrace({
+        readyFilePath,
+        message: `createWindow:dom-ready:${window.webContents.getURL()}`,
+      });
     });
     window.webContents.once("did-finish-load", () => {
       appendDesktopReadinessTrace({
         readyFilePath,
         message: `createWindow:did-finish-load:${window.webContents.getURL()}`,
       });
-      writeReadyMarker("did-finish-load");
-      resolve();
+      void writeReadyMarker("did-finish-load").then(resolve, reject);
     });
     window.webContents.on(
       "did-fail-load",

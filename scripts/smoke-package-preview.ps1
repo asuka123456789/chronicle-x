@@ -305,6 +305,10 @@ function Assert-PackagedCsp {
   param([Parameter(Mandatory = $true)][string]$IndexPath)
 
   Assert-FileContains -PathValue $IndexPath -Needle 'http-equiv="Content-Security-Policy"' -Description "Packaged renderer entry"
+  Assert-FileContains -PathValue $IndexPath -Needle 'src="./assets/' -Description "Packaged renderer asset paths"
+  Assert-FileContains -PathValue $IndexPath -Needle 'href="./assets/' -Description "Packaged renderer asset paths"
+  Assert-FileDoesNotContain -PathValue $IndexPath -Needle 'src="/assets/' -Description "Packaged renderer asset paths"
+  Assert-FileDoesNotContain -PathValue $IndexPath -Needle 'href="/assets/' -Description "Packaged renderer asset paths"
   Assert-FileContains -PathValue $IndexPath -Needle "default-src 'self'" -Description "Packaged renderer CSP"
   Assert-FileContains -PathValue $IndexPath -Needle "script-src 'self'" -Description "Packaged renderer CSP"
   Assert-FileContains -PathValue $IndexPath -Needle "object-src 'none'" -Description "Packaged renderer CSP"
@@ -349,6 +353,8 @@ function Assert-PackagedElectronSecurityFiles {
   Assert-FileContains -PathValue $readinessPath -Needle "CHRONICLEX_DESKTOP_READY_FILE" -Description "Packaged desktop readiness module"
   Assert-FileContains -PathValue $readinessPath -Needle "status" -Description "Packaged desktop readiness module"
   Assert-FileContains -PathValue $readinessPath -Needle "loadedUrl" -Description "Packaged desktop readiness module"
+  Assert-FileContains -PathValue $readinessPath -Needle "rendererProbe" -Description "Packaged desktop readiness module"
+  Assert-FileContains -PathValue $mainPath -Needle "collectRendererProbe" -Description "Packaged Electron main entry"
 
   Assert-FileContains -PathValue $securityPath -Needle "nodeIntegration: false" -Description "Packaged Electron security module"
   Assert-FileContains -PathValue $securityPath -Needle "contextIsolation: true" -Description "Packaged Electron security module"

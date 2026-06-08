@@ -354,10 +354,22 @@ test("index document carries a restrictive packaged-app CSP", () => {
   assert.match(indexHtml, /http:\/\/\[::1\]:8000/);
 });
 
+test("vite uses relative asset paths for file-loaded packaged renderer", () => {
+  const viteConfig = readFileSync(path.join(frontendRoot, "vite.config.ts"), "utf8");
+
+  assert.match(viteConfig, /base:\s*["']\.\//);
+});
+
 test("desktop readiness marker is explicit and machine-readable", () => {
   const readyFilePath = path.join(os.tmpdir(), "chroniclex-desktop-ready", "ready.json");
   const marker = buildDesktopReadinessMarker({
     loadedUrl: "file:///chroniclex/dist/index.html",
+    rendererProbe: {
+      documentTitle: "Chronicle X",
+      headlineText: "Reconstruct your digital life from local evidence.",
+      mainTextPreview: "Chronicle X Reconstruct your digital life from local evidence.",
+      hasRootElement: true,
+    },
     packaged: true,
     pid: 1234,
     now: new Date("2026-01-02T03:04:05.000Z"),
@@ -370,6 +382,12 @@ test("desktop readiness marker is explicit and machine-readable", () => {
   assert.deepEqual(marker, {
     status: "ready",
     loadedUrl: "file:///chroniclex/dist/index.html",
+    rendererProbe: {
+      documentTitle: "Chronicle X",
+      headlineText: "Reconstruct your digital life from local evidence.",
+      mainTextPreview: "Chronicle X Reconstruct your digital life from local evidence.",
+      hasRootElement: true,
+    },
     packaged: true,
     pid: 1234,
     timestampUtc: "2026-01-02T03:04:05.000Z",

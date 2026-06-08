@@ -257,6 +257,21 @@ function Wait-DesktopReady {
       if ($marker.packaged -ne $true) {
         throw "Packaged desktop readiness marker did not come from a packaged Electron app."
       }
+      if ($null -eq $marker.rendererProbe) {
+        throw "Packaged desktop readiness marker is missing rendererProbe."
+      }
+      if ($marker.rendererProbe.hasRootElement -ne $true) {
+        throw "Packaged desktop readiness marker did not observe the renderer root element."
+      }
+      if ($marker.rendererProbe.documentTitle -ne "Chronicle X") {
+        throw "Packaged desktop readiness marker observed unexpected document title: $($marker.rendererProbe.documentTitle)"
+      }
+      if ($marker.rendererProbe.headlineText -ne "Reconstruct your digital life from local evidence.") {
+        throw "Packaged desktop readiness marker observed unexpected headline: $($marker.rendererProbe.headlineText)"
+      }
+      if (-not ([string]$marker.rendererProbe.mainTextPreview).Contains("Start a local reconstruction")) {
+        throw "Packaged desktop readiness marker did not observe the expected reconstruction panel text."
+      }
       Write-Host "Packaged desktop shell reported ready at $($marker.loadedUrl)."
       return
     }
