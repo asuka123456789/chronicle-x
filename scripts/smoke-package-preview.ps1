@@ -4,8 +4,10 @@ param(
   [string]$DataRoot = "",
   [int]$ApiPort = 8011,
   [int]$ApiStartupTimeoutSeconds = 45,
+  [int]$DesktopStartupTimeoutSeconds = 10,
   [switch]$SkipBuild,
   [switch]$DryRun,
+  [switch]$LaunchDesktop,
   [switch]$KeepDataRoot
 )
 
@@ -229,6 +231,9 @@ if ($ApiPort -lt 1 -or $ApiPort -gt 65535) {
 if ($ApiStartupTimeoutSeconds -lt 1) {
   throw "ApiStartupTimeoutSeconds must be positive"
 }
+if ($DesktopStartupTimeoutSeconds -lt 1) {
+  throw "DesktopStartupTimeoutSeconds must be positive"
+}
 
 $repoRoot = Resolve-RepoRoot
 $resolvedReleaseRoot = Resolve-ConfiguredPath -PathValue $ReleaseRoot -BasePath $repoRoot
@@ -249,6 +254,7 @@ Write-Host "Package path: $packagePath"
 Write-Host "Data root: $resolvedDataRoot"
 Write-Host "API port: $ApiPort"
 Write-Host "Build frontend: $(-not $SkipBuild)"
+Write-Host "Launch desktop: $LaunchDesktop"
 
 if ($DryRun) {
   Write-Host "Dry run complete. No package was built and no backend was started."
@@ -274,18 +280,30 @@ try {
     throw "Packaged preview launcher is missing: $launcherPath"
   }
   Assert-PackagedPreviewStructure -PathValue $packagePath
+  $launcherArgs = @(
+    "-NoProfile",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    $launcherPath,
+    "-SmokeTest",
+    "-ApiPort",
+    $ApiPort,
+    "-DataRoot",
+    $resolvedDataRoot,
+    "-ApiStartupTimeoutSeconds",
+    $ApiStartupTimeoutSeconds,
+    "-DesktopStartupTimeoutSeconds",
+    $DesktopStartupTimeoutSeconds
+  )
+  if ($LaunchDesktop) {
+    $launcherArgs += "-DesktopSmokeTest"
+  }
 
   Invoke-Checked `
     -Description "Smoke-testing packaged preview launcher/backend startup" `
     -Command {
-      powershell `
-        -NoProfile `
-        -ExecutionPolicy Bypass `
-        -File $launcherPath `
-        -SmokeTest `
-        -ApiPort $ApiPort `
-        -DataRoot $resolvedDataRoot `
-        -ApiStartupTimeoutSeconds $ApiStartupTimeoutSeconds
+      powershell @launcherArgs
     }
 
   Write-Host "Packaged preview smoke test passed."

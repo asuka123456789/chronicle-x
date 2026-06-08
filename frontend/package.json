@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "security:electron": "tsc -p tsconfig.node.json && node --test tests/electron-security.test.mjs",
     "package:preview:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/package-desktop-preview.ps1",
-    "package:preview:win:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1"
+    "package:preview:win:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1",
+    "package:preview:win:smoke:ui": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1 -LaunchDesktop"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

@@ -3,6 +3,8 @@ param(
   [int]$ApiPort = 8000,
   [string]$DataRoot = "",
   [int]$ApiStartupTimeoutSeconds = 30,
+  [int]$DesktopStartupTimeoutSeconds = 10,
+  [switch]$DesktopSmokeTest,
   [switch]$SmokeTest
 )
 
@@ -185,6 +187,9 @@ if ($ApiPort -lt 1 -or $ApiPort -gt 65535) {
 if ($ApiStartupTimeoutSeconds -lt 1) {
   throw "ApiStartupTimeoutSeconds must be positive"
 }
+if ($DesktopStartupTimeoutSeconds -lt 1) {
+  throw "DesktopStartupTimeoutSeconds must be positive"
+}
 
 $appExe = Join-Path $PSScriptRoot "Chronicle X.exe"
 if (-not (Test-Path -LiteralPath $appExe)) {
@@ -221,7 +226,7 @@ Write-Host "API origin: $apiOrigin"
 Write-Host "Database: $databaseFullPath"
 Write-Host "Backend command: python $($backendArgs -join ' ')"
 Write-Host "Backend logs: $apiStdoutLog ; $apiStderrLog"
-if ($SmokeTest) {
+if ($SmokeTest -and -not $DesktopSmokeTest) {
   Write-Host "Desktop command: <skipped for smoke test>"
 }
 else {
@@ -241,6 +246,7 @@ $previousEnv = @{
 }
 
 $apiProcess = $null
+$appProcess = $null
 $startedApi = $false
 try {
   Set-EnvValue -Name "CHRONICLEX_HOME" -Value $dataRootFullPath
@@ -273,6 +279,19 @@ try {
   }
 
   if ($SmokeTest) {
+    if ($DesktopSmokeTest) {
+      Write-Host "Starting Chronicle X desktop shell for packaged UI smoke test..."
+      $appProcess = Start-Process `
+        -FilePath $appExe `
+        -WorkingDirectory $PSScriptRoot `
+        -PassThru
+
+      Start-Sleep -Seconds $DesktopStartupTimeoutSeconds
+      if ($appProcess.HasExited) {
+        throw "Packaged desktop shell exited during startup smoke test with code $($appProcess.ExitCode)."
+      }
+      Write-Host "Packaged desktop shell stayed alive for $DesktopStartupTimeoutSeconds seconds."
+    }
     Write-Host "Smoke test complete. Chronicle X API became healthy at $apiOrigin."
   }
   else {
@@ -286,6 +305,10 @@ try {
   }
 }
 finally {
+  if ($null -ne $appProcess -and -not $appProcess.HasExited) {
+    Write-Host "Stopping Chronicle X desktop process $($appProcess.Id)."
+    Stop-Process -Id $appProcess.Id -Force
+  }
   if ($startedApi -and $null -ne $apiProcess -and -not $apiProcess.HasExited) {
     Write-Host "Stopping Chronicle X API process $($apiProcess.Id)."
     Stop-Process -Id $apiProcess.Id -Force

@@ -118,12 +118,14 @@ or from the frontend workspace:
 ```powershell
 cd frontend
 npm run package:preview:win:smoke
+npm run package:preview:win:smoke:ui  # opt-in produced-EXE startup smoke
 ```
 
-The repository smoke script checks package structure and packaged static security contracts before starting the backend: `Chronicle X.exe`, `Start-ChronicleX.ps1`, Electron `resources/app/package.json`, renderer assets, Electron main/preload/backend/security modules, Electron locale files, renderer `index.html` CSP, preload bridge scope, loopback backend bootstrap strings, and absence of repository-local runtime databases/logs. The package-local launcher can still be smoke-tested directly when a package already exists:
+The repository smoke script checks package structure and packaged static security contracts before starting the backend: `Chronicle X.exe`, `Start-ChronicleX.ps1`, Electron `resources/app/package.json`, renderer assets, Electron main/preload/backend/security modules, Electron locale files, renderer `index.html` CSP, preload bridge scope, loopback backend bootstrap strings, and absence of repository-local runtime databases/logs. By default it does not open a desktop window; pass `-LaunchDesktop` to start the produced EXE, keep it alive for `-DesktopStartupTimeoutSeconds`, then clean it up. The package-local launcher can still be smoke-tested directly when a package already exists:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DesktopSmokeTest -DataRoot <temp-path>
 ```
 
 This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
@@ -132,9 +134,9 @@ This package is useful for internal testers because it no longer requires runnin
 python -m pip install -e <repo-root>
 ```
 
-The package launcher keeps the same loopback and runtime-data contract as `scripts/start-desktop-preview.ps1`: it sets `CHRONICLEX_API_BASE_URL`, uses external backend mode, stores data under `%LOCALAPPDATA%\ChronicleX` by default, writes backend logs under the runtime data root, and cleans up the API process that it starts. Its `-SmokeTest` mode verifies packaged launcher/backend startup without opening the desktop UI.
+The package launcher keeps the same loopback and runtime-data contract as `scripts/start-desktop-preview.ps1`: it sets `CHRONICLEX_API_BASE_URL`, uses external backend mode, stores data under `%LOCALAPPDATA%\ChronicleX` by default, writes backend logs under the runtime data root, and cleans up the API process that it starts. Its `-SmokeTest` mode verifies packaged launcher/backend startup without opening the desktop UI unless `-DesktopSmokeTest` is also supplied.
 
-This milestone intentionally avoids pretending to be a final release. It does not bundle Python, sign an installer, or provide auto-update. The next packaging milestone should replace the external-backend launcher with a managed bundled runtime and add a packaged Electron UI automation smoke test that launches the produced artifact.
+This milestone intentionally avoids pretending to be a final release. It does not bundle Python, sign an installer, or provide auto-update. The next packaging milestone should replace the external-backend launcher with a managed bundled runtime and extend the current produced-EXE startup smoke into packaged Electron UI automation that asserts rendered readiness.
 
 ## Packaged-release gates
 
@@ -145,7 +147,7 @@ Before Chronicle X is handed to non-technical users as a packaged desktop app, t
 - managed backend startup uses the documented launch spec and shuts down the child process on app quit;
 - the packaged app uses the runtime data contract above rather than the repository checkout;
 - installer/update artifacts are signed where the target platform expects it;
-- release smoke tests execute the packaged artifact structure, packaged security contracts, backend launcher, and ultimately the packaged Electron UI, not only source-tree commands;
+- release smoke tests execute the packaged artifact structure, packaged security contracts, backend launcher, produced EXE startup, and ultimately rendered packaged Electron UI behavior, not only source-tree commands;
 - logs do not expose document preview bodies, raw image bytes, plugin provenance keys, or unrelated parent-process environment secrets;
 - uninstall/update behavior does not silently delete user databases without an explicit migration/retention policy.
 
