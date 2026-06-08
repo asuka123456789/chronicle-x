@@ -10,21 +10,28 @@ export interface RendererDistDirectoryInput {
   readonly env?: NodeJS.ProcessEnv;
 }
 
+function resolveNativeOrWindowsPath(pathValue: string): string {
+  if (/^[A-Za-z]:[\\/]/.test(pathValue) || pathValue.startsWith("\\\\")) {
+    return path.win32.resolve(pathValue);
+  }
+  return path.resolve(pathValue);
+}
+
 export function resolveRendererDistDirectory(
   input: string | RendererDistDirectoryInput,
 ): string {
   if (typeof input === "string") {
-    return path.resolve(input, "../../dist");
+    return resolveNativeOrWindowsPath(path.join(input, "../../dist"));
   }
 
   const configuredDistDirectory = input.env?.[RENDERER_DIST_DIR_ENV]?.trim();
   if (configuredDistDirectory) {
-    return path.resolve(configuredDistDirectory);
+    return resolveNativeOrWindowsPath(configuredDistDirectory);
   }
 
   if (input.isPackaged && input.appPath) {
-    return path.resolve(input.appPath, "dist");
+    return resolveNativeOrWindowsPath(path.join(input.appPath, "dist"));
   }
 
-  return path.resolve(input.electronMainDirectory, "../../dist");
+  return resolveNativeOrWindowsPath(path.join(input.electronMainDirectory, "../../dist"));
 }
