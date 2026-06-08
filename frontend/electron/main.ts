@@ -8,11 +8,13 @@ import {
   type ManagedBackendProcess,
 } from "./backend.js";
 import {
+  appendDesktopReadinessTrace,
+  buildDesktopReadinessErrorMarker,
   buildDesktopReadinessMarker,
   resolveDesktopReadyFile,
   writeDesktopReadyFile,
 } from "./readiness.js";
-import { resolveRendererDistDirectory } from "./paths.js";
+import { ELECTRON_MAIN_DIR_ENV, resolveRendererDistDirectory } from "./paths.js";
 import {
   SECURE_WEB_PREFERENCES,
   SELECT_DIRECTORY_CHANNEL,
@@ -27,7 +29,10 @@ const devServerUrl =
   process.env.VITE_DEV_SERVER_URL === undefined
     ? undefined
     : normalizeLoopbackHttpOrigin(process.env.VITE_DEV_SERVER_URL, "VITE_DEV_SERVER_URL");
-const appDistDirectory = resolveRendererDistDirectory(__dirname);
+const configuredElectronMainDirectory = process.env[ELECTRON_MAIN_DIR_ENV]?.trim();
+const electronMainDirectory = configuredElectronMainDirectory
+  ? path.resolve(configuredElectronMainDirectory)
+  : __dirname;
 let managedBackendProcess: ManagedBackendProcess | undefined;
 
 function openExternalHttp(url: string): void {
@@ -36,7 +41,32 @@ function openExternalHttp(url: string): void {
   }
 }
 
+function reportFatalStartupError(title: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  const readyFilePath = resolveDesktopReadyFile();
+  appendDesktopReadinessTrace({ readyFilePath, message: `${title}: ${message}` });
+  writeDesktopReadyFile({
+    readyFilePath,
+    marker: buildDesktopReadinessErrorMarker({
+      message,
+      packaged: app.isPackaged,
+    }),
+  });
+  if (!readyFilePath) {
+    dialog.showErrorBox(title, message);
+  }
+  app.quit();
+}
+
 async function createWindow() {
+  const readyFilePath = resolveDesktopReadyFile();
+  const appDistDirectory = resolveRendererDistDirectory({
+    electronMainDirectory,
+    appPath: app.getAppPath(),
+    isPackaged: app.isPackaged,
+    env: process.env,
+  });
+  appendDesktopReadinessTrace({ readyFilePath, message: "createWindow:start" });
   const window = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -45,7 +75,7 @@ async function createWindow() {
     title: "Chronicle X",
     backgroundColor: "#020617",
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(electronMainDirectory, "preload.js"),
       ...SECURE_WEB_PREFERENCES,
     },
   });
@@ -64,21 +94,76 @@ async function createWindow() {
     }
   });
 
-  if (devServerUrl) {
-    await window.loadURL(devServerUrl);
-  } else {
-    await window.loadFile(path.join(appDistDirectory, "index.html"));
-  }
-  writeDesktopReadyFile({
-    readyFilePath: resolveDesktopReadyFile(),
-    marker: buildDesktopReadinessMarker({
-      loadedUrl: window.webContents.getURL(),
-      packaged: app.isPackaged,
-    }),
+  let readinessWritten = false;
+  const writeReadyMarker = (stage: string): void => {
+    if (readinessWritten) {
+      return;
+    }
+    readinessWritten = true;
+    appendDesktopReadinessTrace({
+      readyFilePath,
+      message: `createWindow:ready:${stage}:${window.webContents.getURL()}`,
+    });
+    writeDesktopReadyFile({
+      readyFilePath,
+      marker: buildDesktopReadinessMarker({
+        loadedUrl: window.webContents.getURL(),
+        packaged: app.isPackaged,
+      }),
+    });
+  };
+
+  let rejectReadiness: (error: Error) => void = () => {};
+  const readinessPromise = new Promise<void>((resolve, reject) => {
+    rejectReadiness = reject;
+    window.webContents.once("dom-ready", () => {
+      writeReadyMarker("dom-ready");
+      resolve();
+    });
+    window.webContents.once("did-finish-load", () => {
+      appendDesktopReadinessTrace({
+        readyFilePath,
+        message: `createWindow:did-finish-load:${window.webContents.getURL()}`,
+      });
+      writeReadyMarker("did-finish-load");
+      resolve();
+    });
+    window.webContents.on(
+      "did-fail-load",
+      (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
+        appendDesktopReadinessTrace({
+          readyFilePath,
+          message: `createWindow:did-fail-load:${errorCode}:${errorDescription}:${validatedUrl}`,
+        });
+        if (isMainFrame) {
+          reject(new Error(`Renderer failed to load ${validatedUrl}: ${errorDescription} (${errorCode})`));
+        }
+      },
+    );
   });
+
+  const loadDescription = devServerUrl ?? path.join(appDistDirectory, "index.html");
+  appendDesktopReadinessTrace({ readyFilePath, message: `createWindow:load:${loadDescription}` });
+  const loadPromise = devServerUrl ? window.loadURL(devServerUrl) : window.loadFile(loadDescription);
+  void loadPromise
+    .then(() => {
+      appendDesktopReadinessTrace({
+        readyFilePath,
+        message: `createWindow:load-promise-resolved:${window.webContents.getURL()}`,
+      });
+    })
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      rejectReadiness(new Error(message));
+    });
+  await readinessPromise;
 }
 
 app.whenReady().then(async () => {
+  appendDesktopReadinessTrace({
+    readyFilePath: resolveDesktopReadyFile(),
+    message: "app:whenReady",
+  });
   try {
     const backendBootstrap = resolveBackendBootstrapConfig({
       dataRoot: app.getPath("userData"),
@@ -89,9 +174,7 @@ app.whenReady().then(async () => {
       await waitForManagedBackendHealth(backendBootstrap.launch, managedBackendProcess);
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    dialog.showErrorBox("Chronicle X backend startup failed", message);
-    app.quit();
+    reportFatalStartupError("Chronicle X backend startup failed", error);
     return;
   }
 
@@ -112,11 +195,15 @@ app.whenReady().then(async () => {
     };
   });
 
-  void createWindow();
+  void createWindow().catch((error: unknown) => {
+    reportFatalStartupError("Chronicle X desktop startup failed", error);
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      void createWindow();
+      void createWindow().catch((error: unknown) => {
+        reportFatalStartupError("Chronicle X desktop startup failed", error);
+      });
     }
   });
 });

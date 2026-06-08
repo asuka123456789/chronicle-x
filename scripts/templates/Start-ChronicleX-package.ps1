@@ -3,7 +3,7 @@ param(
   [int]$ApiPort = 8000,
   [string]$DataRoot = "",
   [int]$ApiStartupTimeoutSeconds = 30,
-  [int]$DesktopStartupTimeoutSeconds = 10,
+  [int]$DesktopStartupTimeoutSeconds = 20,
   [switch]$DesktopSmokeTest,
   [switch]$SmokeTest
 )
@@ -95,6 +95,39 @@ function Resolve-CommandPath {
   throw "Required command not found: $($Candidates -join ' or ')"
 }
 
+function Resolve-ElectronReadableDirectory {
+  param(
+    [Parameter(Mandatory = $true)][string]$SourceDirectory,
+    [Parameter(Mandatory = $true)][string]$DataRootDirectory,
+    [Parameter(Mandatory = $true)][string]$LinkName
+  )
+
+  $linkPath = [System.IO.Path]::GetFullPath((Join-Path $DataRootDirectory $LinkName))
+  $dataRootFullPath = [System.IO.Path]::GetFullPath($DataRootDirectory)
+  if (-not $linkPath.StartsWith($dataRootFullPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing to manage Electron resource junction outside data root: $linkPath"
+  }
+
+  try {
+    if (Test-Path -LiteralPath $linkPath) {
+      $existing = Get-Item -LiteralPath $linkPath -Force
+      if (($existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        Remove-Item -LiteralPath $linkPath -Force
+      }
+    }
+    New-Item -ItemType Directory -Force -Path $linkPath | Out-Null
+    & robocopy.exe $SourceDirectory $linkPath /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+      throw "robocopy failed with exit code $LASTEXITCODE"
+    }
+    return $linkPath
+  }
+  catch {
+    Write-Warning "Unable to mirror Electron resource directory at $linkPath; falling back to package path. $($_.Exception.Message)"
+    return $SourceDirectory
+  }
+}
+
 function Test-ApiHealth {
   param([Parameter(Mandatory = $true)][string]$ApiOrigin)
 
@@ -171,6 +204,9 @@ function Wait-DesktopReady {
     if (Test-Path -LiteralPath $ReadyFilePath) {
       $marker = Get-Content -LiteralPath $ReadyFilePath -Raw | ConvertFrom-Json
       if ($marker.status -ne "ready") {
+        if ($marker.status -eq "error") {
+          throw "Packaged desktop readiness marker reported startup error: $($marker.message)"
+        }
         throw "Packaged desktop readiness marker has unexpected status: $($marker.status)"
       }
       if ([string]::IsNullOrWhiteSpace($marker.loadedUrl)) {
@@ -185,7 +221,47 @@ function Wait-DesktopReady {
     Start-Sleep -Milliseconds 250
   }
 
-  throw "Packaged desktop shell did not write readiness marker within $TimeoutSeconds seconds: $ReadyFilePath"
+  $traceLogPath = "$ReadyFilePath.log"
+  throw @"
+Packaged desktop shell did not write readiness marker within $TimeoutSeconds seconds: $ReadyFilePath
+readiness trace tail:
+$(Get-LogTail -Path $traceLogPath)
+"@
+}
+
+function Stop-ProcessTree {
+  param(
+    [Parameter(Mandatory = $true)][System.Diagnostics.Process]$Process,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  $processId = $Process.Id
+  if ($Process.HasExited) {
+    return
+  }
+  Write-Host "Stopping $Description process tree $processId."
+  & taskkill.exe /PID $processId /T /F 2>$null | Out-Host
+}
+
+function Stop-PackagedDesktopProcessesByPath {
+  param([Parameter(Mandatory = $true)][string]$ExecutablePath)
+
+  $resolvedExecutablePath = [System.IO.Path]::GetFullPath($ExecutablePath)
+  $processes = @(Get-Process -Name "Chronicle X" -ErrorAction SilentlyContinue |
+    Where-Object {
+      try {
+        -not [string]::IsNullOrWhiteSpace($_.Path) -and
+          [System.IO.Path]::GetFullPath($_.Path) -eq $resolvedExecutablePath
+      }
+      catch {
+        $false
+      }
+    })
+
+  foreach ($process in $processes) {
+    Write-Host "Stopping stale packaged desktop process $($process.Id)."
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+  }
 }
 
 function Set-EnvValue {
@@ -241,6 +317,8 @@ $dataRootFullPath = if ([string]::IsNullOrWhiteSpace($DataRoot)) {
 else {
   Resolve-ConfiguredPath -PathValue $DataRoot
 }
+$rendererDistDirectory = Join-Path $PSScriptRoot "resources/app/dist"
+$electronMainDirectory = Join-Path $PSScriptRoot "resources/app/dist-electron/electron"
 $databaseFullPath = Join-Path $dataRootFullPath "chroniclex.sqlite3"
 $logDirectory = Join-Path $dataRootFullPath "logs"
 $apiStdoutLog = Join-Path $logDirectory "desktop-package-api.out.log"
@@ -272,6 +350,14 @@ else {
 $pythonPath = Resolve-CommandPath -Candidates @("python")
 New-Item -ItemType Directory -Force -Path $dataRootFullPath | Out-Null
 New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
+$electronReadableRendererDistDirectory = Resolve-ElectronReadableDirectory `
+  -SourceDirectory $rendererDistDirectory `
+  -DataRootDirectory $dataRootFullPath `
+  -LinkName "renderer-dist"
+$electronReadableMainDirectory = Resolve-ElectronReadableDirectory `
+  -SourceDirectory $electronMainDirectory `
+  -DataRootDirectory $dataRootFullPath `
+  -LinkName "electron-main"
 
 $previousEnv = @{
   CHRONICLEX_HOME = $env:CHRONICLEX_HOME
@@ -279,6 +365,8 @@ $previousEnv = @{
   CHRONICLEX_API_BIND_HOST = $env:CHRONICLEX_API_BIND_HOST
   CHRONICLEX_API_BASE_URL = $env:CHRONICLEX_API_BASE_URL
   CHRONICLEX_DESKTOP_BACKEND_MODE = $env:CHRONICLEX_DESKTOP_BACKEND_MODE
+  CHRONICLEX_ELECTRON_MAIN_DIR = $env:CHRONICLEX_ELECTRON_MAIN_DIR
+  CHRONICLEX_RENDERER_DIST_DIR = $env:CHRONICLEX_RENDERER_DIST_DIR
   CHRONICLEX_DESKTOP_READY_FILE = $env:CHRONICLEX_DESKTOP_READY_FILE
 }
 
@@ -292,6 +380,8 @@ try {
   Set-EnvValue -Name "CHRONICLEX_API_BIND_HOST" -Value $apiBindHost
   Set-EnvValue -Name "CHRONICLEX_API_BASE_URL" -Value $apiOrigin
   Set-EnvValue -Name "CHRONICLEX_DESKTOP_BACKEND_MODE" -Value "external"
+  Set-EnvValue -Name "CHRONICLEX_ELECTRON_MAIN_DIR" -Value $electronReadableMainDirectory
+  Set-EnvValue -Name "CHRONICLEX_RENDERER_DIST_DIR" -Value $electronReadableRendererDistDirectory
   if ($DesktopSmokeTest) {
     Set-EnvValue -Name "CHRONICLEX_DESKTOP_READY_FILE" -Value $desktopReadyFile
     if (Test-Path -LiteralPath $desktopReadyFile) {
@@ -327,6 +417,7 @@ try {
 
   if ($SmokeTest) {
     if ($DesktopSmokeTest) {
+      Stop-PackagedDesktopProcessesByPath -ExecutablePath $appExe
       Write-Host "Starting Chronicle X desktop shell for packaged UI smoke test..."
       $appProcess = Start-Process `
         -FilePath $appExe `
@@ -351,13 +442,12 @@ try {
   }
 }
 finally {
-  if ($null -ne $appProcess -and -not $appProcess.HasExited) {
-    Write-Host "Stopping Chronicle X desktop process $($appProcess.Id)."
-    Stop-Process -Id $appProcess.Id -Force
+  if ($null -ne $appProcess) {
+    Stop-ProcessTree -Process $appProcess -Description "Chronicle X desktop"
+    Stop-PackagedDesktopProcessesByPath -ExecutablePath $appExe
   }
   if ($startedApi -and $null -ne $apiProcess -and -not $apiProcess.HasExited) {
-    Write-Host "Stopping Chronicle X API process $($apiProcess.Id)."
-    Stop-Process -Id $apiProcess.Id -Force
+    Stop-ProcessTree -Process $apiProcess -Description "Chronicle X API"
   }
   foreach ($key in $previousEnv.Keys) {
     Restore-EnvValue -Name $key -Value $previousEnv[$key]

@@ -4,7 +4,7 @@ param(
   [string]$DataRoot = "",
   [int]$ApiPort = 8011,
   [int]$ApiStartupTimeoutSeconds = 45,
-  [int]$DesktopStartupTimeoutSeconds = 10,
+  [int]$DesktopStartupTimeoutSeconds = 20,
   [switch]$SkipBuild,
   [switch]$DryRun,
   [switch]$LaunchDesktop,
@@ -174,6 +174,8 @@ function Assert-PackagedElectronSecurityFiles {
   Assert-FileDoesNotContain -PathValue $preloadPath -Needle "ipcRenderer.on(" -Description "Packaged Electron preload entry"
 
   Assert-FileContains -PathValue $pathsPath -Needle "../../dist" -Description "Packaged Electron path module"
+  Assert-FileContains -PathValue $pathsPath -Needle "CHRONICLEX_ELECTRON_MAIN_DIR" -Description "Packaged Electron path module"
+  Assert-FileContains -PathValue $pathsPath -Needle "CHRONICLEX_RENDERER_DIST_DIR" -Description "Packaged Electron path module"
   Assert-FileContains -PathValue $readinessPath -Needle "CHRONICLEX_DESKTOP_READY_FILE" -Description "Packaged desktop readiness module"
   Assert-FileContains -PathValue $readinessPath -Needle "status" -Description "Packaged desktop readiness module"
   Assert-FileContains -PathValue $readinessPath -Needle "loadedUrl" -Description "Packaged desktop readiness module"
@@ -219,6 +221,7 @@ function Assert-ReleaseManifest {
     "Chronicle X.exe",
     "Start-ChronicleX.ps1",
     "README.txt",
+    "resources/backend/BACKEND-RUNTIME-LAYOUT.json",
     "resources/app/package.json",
     "resources/app/dist/index.html",
     "resources/app/dist-electron/electron/main.js",
@@ -241,6 +244,47 @@ function Assert-ReleaseManifest {
       throw "Release manifest key artifact has invalid sha256: $artifactPath"
     }
   }
+}
+
+function Assert-BackendRuntimeLayoutManifest {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  $manifestPath = Join-Path $PathValue "resources/backend/BACKEND-RUNTIME-LAYOUT.json"
+  Assert-PathExists -PathValue $manifestPath -Description "Backend runtime layout manifest"
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+  if ($manifest.schema -ne "chroniclex.backend-runtime-layout.v1") {
+    throw "Backend runtime layout manifest schema is unexpected: $($manifest.schema)"
+  }
+  if ($manifest.status -ne "not_bundled") {
+    throw "Backend runtime layout manifest must record not_bundled status for this technical preview."
+  }
+  if ($manifest.backend_mode -ne "external") {
+    throw "Backend runtime layout manifest must record external backend mode for this technical preview."
+  }
+  if ($manifest.bundled_python -ne $false) {
+    throw "Backend runtime layout manifest must not claim bundled Python for this technical preview."
+  }
+  if ($manifest.managed_backend_mode -ne "opt_in_only") {
+    throw "Backend runtime layout manifest must keep managed backend opt-in only."
+  }
+  if ($manifest.resource_root -ne "resources/backend") {
+    throw "Backend runtime layout manifest has unexpected resource root: $($manifest.resource_root)"
+  }
+  if ($manifest.python_command_win32 -ne "resources/backend/python/python.exe") {
+    throw "Backend runtime layout manifest has unexpected Windows Python command: $($manifest.python_command_win32)"
+  }
+  if ($manifest.python_command_posix -ne "resources/backend/python/bin/python3") {
+    throw "Backend runtime layout manifest has unexpected POSIX Python command: $($manifest.python_command_posix)"
+  }
+  if ($manifest.app_cwd -ne "resources/backend/app") {
+    throw "Backend runtime layout manifest has unexpected app cwd: $($manifest.app_cwd)"
+  }
+  if ($manifest.app_package -ne "chroniclex") {
+    throw "Backend runtime layout manifest has unexpected app package: $($manifest.app_package)"
+  }
+
+  Assert-PathMissing -PathValue (Join-Path $PathValue "resources/backend/python") -Description "Bundled Python runtime directory"
+  Assert-PathMissing -PathValue (Join-Path $PathValue "resources/backend/app") -Description "Bundled backend app directory"
 }
 
 function Assert-NoRuntimeStateInPackage {
@@ -279,11 +323,13 @@ function Assert-PackagedPreviewStructure {
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/readiness.js") -Description "Packaged desktop readiness module"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/backend.js") -Description "Packaged backend bootstrap module"
   Assert-PathExists -PathValue (Join-Path $PathValue "resources/app/dist-electron/electron/security.js") -Description "Packaged Electron security module"
+  Assert-PathExists -PathValue (Join-Path $PathValue "resources/backend/BACKEND-RUNTIME-LAYOUT.json") -Description "Backend runtime layout manifest"
   Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "locales") -Description "Electron locale directory"
   Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "resources/app/dist/assets") -Description "Packaged renderer assets"
   Assert-PackageManifest -ManifestPath (Join-Path $PathValue "resources/app/package.json")
   Assert-PackagedCsp -IndexPath (Join-Path $PathValue "resources/app/dist/index.html")
   Assert-PackagedElectronSecurityFiles -PathValue $PathValue
+  Assert-BackendRuntimeLayoutManifest -PathValue $PathValue
   Assert-ReleaseManifest -PathValue $PathValue
   Assert-NoRuntimeStateInPackage -PathValue $PathValue
 

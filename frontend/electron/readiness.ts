@@ -1,15 +1,25 @@
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const DESKTOP_READY_FILE_ENV = "CHRONICLEX_DESKTOP_READY_FILE";
 
-export interface DesktopReadinessMarker {
+export interface DesktopReadyMarker {
   readonly status: "ready";
   readonly loadedUrl: string;
   readonly packaged: boolean;
   readonly pid: number;
   readonly timestampUtc: string;
 }
+
+export interface DesktopReadinessErrorMarker {
+  readonly status: "error";
+  readonly message: string;
+  readonly packaged: boolean;
+  readonly pid: number;
+  readonly timestampUtc: string;
+}
+
+export type DesktopReadinessMarker = DesktopReadyMarker | DesktopReadinessErrorMarker;
 
 export function resolveDesktopReadyFile(rawPath = process.env[DESKTOP_READY_FILE_ENV]): string | undefined {
   const trimmedPath = rawPath?.trim();
@@ -24,10 +34,25 @@ export function buildDesktopReadinessMarker(input: {
   readonly packaged: boolean;
   readonly pid?: number;
   readonly now?: Date;
-}): DesktopReadinessMarker {
+}): DesktopReadyMarker {
   return {
     status: "ready",
     loadedUrl: input.loadedUrl,
+    packaged: input.packaged,
+    pid: input.pid ?? process.pid,
+    timestampUtc: (input.now ?? new Date()).toISOString(),
+  };
+}
+
+export function buildDesktopReadinessErrorMarker(input: {
+  readonly message: string;
+  readonly packaged: boolean;
+  readonly pid?: number;
+  readonly now?: Date;
+}): DesktopReadinessErrorMarker {
+  return {
+    status: "error",
+    message: input.message,
     packaged: input.packaged,
     pid: input.pid ?? process.pid,
     timestampUtc: (input.now ?? new Date()).toISOString(),
@@ -47,4 +72,26 @@ export function writeDesktopReadyFile(input: {
   const temporaryPath = `${input.readyFilePath}.${process.pid}.tmp`;
   writeFileSync(temporaryPath, `${JSON.stringify(input.marker, null, 2)}\n`, { encoding: "utf8" });
   renameSync(temporaryPath, input.readyFilePath);
+}
+
+export function appendDesktopReadinessTrace(input: {
+  readonly readyFilePath?: string;
+  readonly message: string;
+  readonly now?: Date;
+}): void {
+  if (!input.readyFilePath) {
+    return;
+  }
+
+  const parentDirectory = path.dirname(input.readyFilePath);
+  mkdirSync(parentDirectory, { recursive: true });
+  appendFileSync(
+    `${input.readyFilePath}.log`,
+    `${JSON.stringify({
+      message: input.message,
+      pid: process.pid,
+      timestampUtc: (input.now ?? new Date()).toISOString(),
+    })}\n`,
+    { encoding: "utf8" },
+  );
 }

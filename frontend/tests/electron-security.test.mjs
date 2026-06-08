@@ -21,11 +21,16 @@ import {
 } from "../dist-electron/electron/backend.js";
 import {
   DESKTOP_READY_FILE_ENV,
+  buildDesktopReadinessErrorMarker,
   buildDesktopReadinessMarker,
   resolveDesktopReadyFile,
   writeDesktopReadyFile,
 } from "../dist-electron/electron/readiness.js";
-import { resolveRendererDistDirectory } from "../dist-electron/electron/paths.js";
+import {
+  ELECTRON_MAIN_DIR_ENV,
+  RENDERER_DIST_DIR_ENV,
+  resolveRendererDistDirectory,
+} from "../dist-electron/electron/paths.js";
 import {
   DEFAULT_API_BASE_URL,
   SECURE_WEB_PREFERENCES,
@@ -98,6 +103,38 @@ test("desktop backend bootstrap defaults to an externally managed loopback API",
     mode: "external",
     apiBaseUrl: DEFAULT_API_BASE_URL,
   });
+});
+
+test("desktop backend bootstrap stays external when packaged resources are present but mode is unset", () => {
+  const config = resolveBackendBootstrapConfig({
+    env: testEnv(),
+    dataRoot: path.join(os.tmpdir(), "chroniclex-packaged-default-data"),
+    resourcesPath: path.join(os.tmpdir(), "chroniclex-packaged-resources"),
+    platform: "win32",
+  });
+
+  assert.deepEqual(config, {
+    mode: "external",
+    apiBaseUrl: DEFAULT_API_BASE_URL,
+  });
+  assert.equal("launch" in config, false);
+});
+
+test("desktop backend resource layout is ignored unless managed mode is explicit", () => {
+  const config = resolveBackendBootstrapConfig({
+    env: testEnv({
+      [BACKEND_RESOURCE_DIR_ENV]: path.join(os.tmpdir(), "chroniclex-configured-backend-resources"),
+    }),
+    dataRoot: path.join(os.tmpdir(), "chroniclex-resource-layout-default-data"),
+    resourcesPath: path.join(os.tmpdir(), "chroniclex-packaged-resources"),
+    platform: "win32",
+  });
+
+  assert.deepEqual(config, {
+    mode: "external",
+    apiBaseUrl: DEFAULT_API_BASE_URL,
+  });
+  assert.equal("launch" in config, false);
 });
 
 test("desktop managed backend launch spec preserves loopback and runtime data contracts", () => {
@@ -260,9 +297,41 @@ test("packaged navigation is limited to the built dist directory", () => {
   assert.equal(isAllowedAppNavigation("https://example.com", boundary), false);
 });
 
-test("packaged main process resolves renderer dist beside dist-electron", () => {
+test("source main process resolves renderer dist beside dist-electron", () => {
   const electronMainDirectory = path.join(frontendRoot, "dist-electron", "electron");
   assert.equal(resolveRendererDistDirectory(electronMainDirectory), path.join(frontendRoot, "dist"));
+});
+
+test("packaged main process resolves renderer dist from app path", () => {
+  const packagedAppPath = path.join("E:\\", "颜ai", "release", "ChronicleX", "resources", "app");
+  const electronMainDirectory = path.join(packagedAppPath, "dist-electron", "electron");
+
+  assert.equal(
+    resolveRendererDistDirectory({
+      electronMainDirectory,
+      appPath: packagedAppPath,
+      isPackaged: true,
+    }),
+    path.join(packagedAppPath, "dist"),
+  );
+});
+
+test("packaged launcher can override renderer dist for non-ASCII package paths", () => {
+  const packagedAppPath = path.join("E:\\", "棰渁i", "release", "ChronicleX", "resources", "app");
+  const launcherDistPath = path.join("E:\\", "颜ai", "release", "ChronicleX", "resources", "app", "dist");
+  const electronMainDirectory = path.join(packagedAppPath, "dist-electron", "electron");
+
+  assert.equal(RENDERER_DIST_DIR_ENV, "CHRONICLEX_RENDERER_DIST_DIR");
+  assert.equal(ELECTRON_MAIN_DIR_ENV, "CHRONICLEX_ELECTRON_MAIN_DIR");
+  assert.equal(
+    resolveRendererDistDirectory({
+      electronMainDirectory,
+      appPath: packagedAppPath,
+      isPackaged: true,
+      env: { [RENDERER_DIST_DIR_ENV]: launcherDistPath },
+    }),
+    launcherDistPath,
+  );
 });
 
 test("denied navigations are opened externally only for http(s) URLs", () => {
@@ -309,4 +378,21 @@ test("desktop readiness marker is explicit and machine-readable", () => {
   writeDesktopReadyFile({ readyFilePath, marker });
   const writtenMarker = JSON.parse(readFileSync(readyFilePath, "utf8"));
   assert.deepEqual(writtenMarker, marker);
+});
+
+test("desktop readiness failures are explicit and machine-readable", () => {
+  const marker = buildDesktopReadinessErrorMarker({
+    message: "loadFile failed",
+    packaged: true,
+    pid: 5678,
+    now: new Date("2026-01-02T03:04:05.000Z"),
+  });
+
+  assert.deepEqual(marker, {
+    status: "error",
+    message: "loadFile failed",
+    packaged: true,
+    pid: 5678,
+    timestampUtc: "2026-01-02T03:04:05.000Z",
+  });
 });

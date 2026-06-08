@@ -191,6 +191,7 @@ function Write-ReleaseManifest {
     $AppExecutableName,
     "Start-ChronicleX.ps1",
     "README.txt",
+    "resources/backend/BACKEND-RUNTIME-LAYOUT.json",
     "resources/app/package.json",
     "resources/app/dist/index.html",
     "resources/app/dist-electron/electron/main.js",
@@ -223,6 +224,26 @@ function Write-ReleaseManifest {
     file_count = $fileEntriesArray.Count
     total_bytes = $totalBytes
     key_artifacts = $keyArtifacts
+  })
+}
+
+function Write-BackendRuntimeLayoutManifest {
+  param([Parameter(Mandatory = $true)][string]$PackagePath)
+
+  $backendResourceRoot = Join-Path $PackagePath "resources/backend"
+  New-Item -ItemType Directory -Force -Path $backendResourceRoot | Out-Null
+  Write-JsonFile -Path (Join-Path $backendResourceRoot "BACKEND-RUNTIME-LAYOUT.json") -Value ([ordered]@{
+    schema = "chroniclex.backend-runtime-layout.v1"
+    status = "not_bundled"
+    backend_mode = "external"
+    bundled_python = $false
+    managed_backend_mode = "opt_in_only"
+    resource_root = "resources/backend"
+    python_command_win32 = "resources/backend/python/python.exe"
+    python_command_posix = "resources/backend/python/bin/python3"
+    app_cwd = "resources/backend/app"
+    app_package = "chroniclex"
+    launcher_default = "Start-ChronicleX.ps1 uses external backend mode for this technical preview"
   })
 }
 
@@ -314,6 +335,7 @@ Write-JsonFile -Path (Join-Path $appRoot "package.json") -Value ([ordered]@{
   type = "module"
   main = "dist-electron/electron/main.js"
 })
+Write-BackendRuntimeLayoutManifest -PackagePath $packagePath
 
 Copy-Item -LiteralPath $launcherTemplate -Destination (Join-Path $packagePath "Start-ChronicleX.ps1") -Force
 Set-Content -LiteralPath (Join-Path $packagePath "README.txt") -Encoding UTF8 -Value @"

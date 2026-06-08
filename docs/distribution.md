@@ -138,6 +138,10 @@ The package launcher keeps the same loopback and runtime-data contract as `scrip
 
 This milestone intentionally avoids pretending to be a final release. It does not bundle Python, sign an installer, or provide auto-update. The next packaging milestone should replace the external-backend launcher with a managed bundled runtime and extend the current readiness-marker smoke into packaged Electron UI automation that asserts specific rendered UI state.
 
+The package also includes `resources/backend/BACKEND-RUNTIME-LAYOUT.json`. This is a release-gated layout contract for the next bundled-backend milestone, not a bundled runtime claim. In the current technical preview it records `status: "not_bundled"`, `backend_mode: "external"`, `bundled_python: false`, and the future managed-runtime locations (`resources/backend/python/python.exe` on Windows, `resources/backend/python/bin/python3` on POSIX, and `resources/backend/app` for the installed Chronicle X backend package). The smoke test requires this manifest while also requiring the actual `resources/backend/python` and `resources/backend/app` payload directories to be absent until a real bundled runtime is generated and tested.
+
+On Windows, `Start-ChronicleX.ps1` also mirrors the packaged Electron main/preload files and renderer `dist` into the selected Chronicle X data root before launching the desktop shell, then passes those ASCII-safe paths through `CHRONICLEX_ELECTRON_MAIN_DIR` and `CHRONICLEX_RENDERER_DIST_DIR`. This keeps the technical preview reproducible from non-ASCII package paths while preserving the real package contents as the release artifact source of truth.
+
 ## Packaged-release gates
 
 Before Chronicle X is handed to non-technical users as a packaged desktop app, the release pipeline must prove:

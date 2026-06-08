@@ -14,6 +14,28 @@ function Test-PythonModule {
   return $LASTEXITCODE -eq 0
 }
 
+function Resolve-FreeTcpPort {
+  param(
+    [int]$StartPort = 8031,
+    [int]$EndPort = 8099
+  )
+
+  foreach ($port in $StartPort..$EndPort) {
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse("127.0.0.1"), $port)
+    try {
+      $listener.Start()
+      return ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+    }
+    catch {
+      continue
+    }
+    finally {
+      $listener.Stop()
+    }
+  }
+  throw "Unable to find a free loopback TCP port in range $StartPort-$EndPort."
+}
+
 Invoke-Checked { python -m pytest }
 
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
@@ -62,5 +84,15 @@ if (Test-Path -LiteralPath "frontend/node_modules") {
   }
   finally {
     Pop-Location
+  }
+
+  $packagedPreviewPort = Resolve-FreeTcpPort
+  Invoke-Checked {
+    powershell `
+      -NoProfile `
+      -ExecutionPolicy Bypass `
+      -File .\scripts\smoke-package-preview.ps1 `
+      -SkipBuild `
+      -ApiPort $packagedPreviewPort
   }
 }
