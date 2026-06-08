@@ -432,6 +432,8 @@ Useful troubleshooting files:
   - Launcher/backend logs are written under the selected data root, not inside this package folder:
       <data-root>\logs\desktop-package-api.out.log
       <data-root>\logs\desktop-package-api.err.log
+  - Packaged launcher startup diagnostics are written under the selected data root:
+      <data-root>\desktop-package-startup.json
   - Optional desktop smoke readiness evidence is also written under the selected data root:
       <data-root>\desktop-ready.json
       <data-root>\desktop-ready.json.log

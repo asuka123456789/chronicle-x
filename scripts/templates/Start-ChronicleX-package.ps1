@@ -152,6 +152,48 @@ function Get-LogTail {
   return (Get-Content -LiteralPath $Path -Tail 40) -join [Environment]::NewLine
 }
 
+function Write-StartupDiagnostics {
+  param(
+    [Parameter(Mandatory = $true)][string]$Path,
+    [Parameter(Mandatory = $true)][string]$Status,
+    [AllowNull()][System.Diagnostics.Process]$Process
+  )
+
+  $processId = $null
+  $processHasExited = $null
+  if ($null -ne $Process) {
+    $processId = $Process.Id
+    $processHasExited = $Process.HasExited
+  }
+
+  $diagnostics = [ordered]@{
+    schema = "chroniclex.desktop-package-startup.v1"
+    generated_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+    status = $Status
+    package_path = $PSScriptRoot
+    data_root = $dataRootFullPath
+    api_origin = $apiOrigin
+    api_bind_host = $apiBindHost
+    api_port = $ApiPort
+    database_path = $databaseFullPath
+    backend_mode = "external"
+    python_path = $pythonPath
+    backend_command = "python $($backendArgs -join ' ')"
+    backend_working_directory = $PSScriptRoot
+    backend_stdout_log = $apiStdoutLog
+    backend_stderr_log = $apiStderrLog
+    backend_process_id = $processId
+    backend_process_has_exited = $processHasExited
+    electron_executable = $appExe
+    electron_main_directory = $electronReadableMainDirectory
+    renderer_dist_directory = $electronReadableRendererDistDirectory
+    desktop_smoke_test = [bool]$DesktopSmokeTest
+    desktop_ready_file = $desktopReadyFile
+  }
+
+  $diagnostics | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
 function Wait-ApiReady {
   param(
     [Parameter(Mandatory = $true)][string]$ApiOrigin,
@@ -323,6 +365,7 @@ $databaseFullPath = Join-Path $dataRootFullPath "chroniclex.sqlite3"
 $logDirectory = Join-Path $dataRootFullPath "logs"
 $apiStdoutLog = Join-Path $logDirectory "desktop-package-api.out.log"
 $apiStderrLog = Join-Path $logDirectory "desktop-package-api.err.log"
+$startupDiagnosticsPath = Join-Path $dataRootFullPath "desktop-package-startup.json"
 $backendArgs = @(
   "-m",
   "chroniclex.cli",
@@ -340,6 +383,7 @@ Write-Host "API origin: $apiOrigin"
 Write-Host "Database: $databaseFullPath"
 Write-Host "Backend command: python $($backendArgs -join ' ')"
 Write-Host "Backend logs: $apiStdoutLog ; $apiStderrLog"
+Write-Host "Startup diagnostics: $startupDiagnosticsPath"
 if ($SmokeTest -and -not $DesktopSmokeTest) {
   Write-Host "Desktop command: <skipped for smoke test>"
 }
@@ -394,9 +438,11 @@ try {
 
   if (Test-ApiHealth -ApiOrigin $apiOrigin) {
     Write-Host "Using existing healthy Chronicle X API at $apiOrigin."
+    Write-StartupDiagnostics -Path $startupDiagnosticsPath -Status "existing_api_healthy" -Process $null
   }
   else {
     Write-Host "Starting Chronicle X API..."
+    Write-StartupDiagnostics -Path $startupDiagnosticsPath -Status "starting_api" -Process $null
     $apiProcess = Start-Process `
       -FilePath $pythonPath `
       -ArgumentList $backendArgs `
@@ -406,12 +452,14 @@ try {
       -WindowStyle Hidden `
       -PassThru
     $startedApi = $true
+    Write-StartupDiagnostics -Path $startupDiagnosticsPath -Status "api_process_started" -Process $apiProcess
     Wait-ApiReady `
       -ApiOrigin $apiOrigin `
       -Process $apiProcess `
       -TimeoutSeconds $ApiStartupTimeoutSeconds `
       -StdoutLog $apiStdoutLog `
       -StderrLog $apiStderrLog
+    Write-StartupDiagnostics -Path $startupDiagnosticsPath -Status "api_healthy" -Process $apiProcess
     Write-Host "Chronicle X API is healthy."
   }
 

@@ -145,6 +145,7 @@ function Write-SmokeFailureDiagnostics {
   $diagnosticFiles = @(
     (Join-Path $DataRoot "logs/desktop-package-api.out.log"),
     (Join-Path $DataRoot "logs/desktop-package-api.err.log"),
+    (Join-Path $DataRoot "desktop-package-startup.json"),
     (Join-Path $DataRoot "desktop-ready.json"),
     (Join-Path $DataRoot "desktop-ready.json.log")
   )
@@ -483,6 +484,42 @@ function Assert-NoRuntimeStateInPackage {
   }
 }
 
+function Assert-PackagedStartupDiagnostics {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)][int]$ApiPort
+  )
+
+  $diagnosticPath = Join-Path $PathValue "desktop-package-startup.json"
+  Assert-PathExists -PathValue $diagnosticPath -Description "Packaged startup diagnostics"
+  $diagnostics = Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json
+
+  if ($diagnostics.schema -ne "chroniclex.desktop-package-startup.v1") {
+    throw "Packaged startup diagnostics schema is unexpected: $($diagnostics.schema)"
+  }
+  if ($diagnostics.status -notin @("api_healthy", "existing_api_healthy")) {
+    throw "Packaged startup diagnostics status is unexpected after smoke: $($diagnostics.status)"
+  }
+  if ($diagnostics.backend_mode -ne "external") {
+    throw "Packaged startup diagnostics backend_mode is unexpected: $($diagnostics.backend_mode)"
+  }
+  if ([int]$diagnostics.api_port -ne $ApiPort) {
+    throw "Packaged startup diagnostics api_port is unexpected: $($diagnostics.api_port)"
+  }
+  if ($diagnostics.data_root -ne $PathValue) {
+    throw "Packaged startup diagnostics data_root is unexpected: $($diagnostics.data_root)"
+  }
+  if ($diagnostics.package_path -ne $PackagePath) {
+    throw "Packaged startup diagnostics package_path is unexpected: $($diagnostics.package_path)"
+  }
+  foreach ($field in @("api_origin", "database_path", "python_path", "backend_command", "backend_stdout_log", "backend_stderr_log")) {
+    if ($null -eq $diagnostics.$field -or [string]::IsNullOrWhiteSpace([string]$diagnostics.$field)) {
+      throw "Packaged startup diagnostics missing required field: $field"
+    }
+  }
+}
+
 function Assert-PackagedPreviewStructure {
   param([Parameter(Mandatory = $true)][string]$PathValue)
 
@@ -593,6 +630,7 @@ try {
     -Command {
       powershell @launcherArgs
     }
+  Assert-PackagedStartupDiagnostics -PathValue $resolvedDataRoot -PackagePath $packagePath -ApiPort $ApiPort
 
   Write-Host "Packaged preview smoke test passed."
 }
