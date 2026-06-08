@@ -429,7 +429,12 @@ Smoke test without opening the desktop window:
 Useful troubleshooting files:
   - RELEASE-MANIFEST.json records package metadata and key artifact SHA-256 hashes.
   - resources\backend\BACKEND-RUNTIME-LAYOUT.json records the future bundled-backend layout contract.
-  - Launcher/backend logs are written under the selected data root, not inside this package folder.
+  - Launcher/backend logs are written under the selected data root, not inside this package folder:
+      <data-root>\logs\desktop-package-api.out.log
+      <data-root>\logs\desktop-package-api.err.log
+  - Optional desktop smoke readiness evidence is also written under the selected data root:
+      <data-root>\desktop-ready.json
+      <data-root>\desktop-ready.json.log
 
 Keep this folder read-only after packaging when possible. If files are edited in place, rerun the repository package smoke test so RELEASE-MANIFEST.json hashes are regenerated and verified.
 "@
