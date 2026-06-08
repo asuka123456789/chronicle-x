@@ -101,6 +101,84 @@ function Assert-PackageManifest {
   }
 }
 
+function Assert-FileContains {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$Needle,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  Assert-PathExists -PathValue $PathValue -Description $Description
+  $content = Get-Content -LiteralPath $PathValue -Raw
+  if (-not $content.Contains($Needle)) {
+    throw "$Description must contain '$Needle': $PathValue"
+  }
+}
+
+function Assert-FileDoesNotContain {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)][string]$Needle,
+    [Parameter(Mandatory = $true)][string]$Description
+  )
+
+  Assert-PathExists -PathValue $PathValue -Description $Description
+  $content = Get-Content -LiteralPath $PathValue -Raw
+  if ($content.Contains($Needle)) {
+    throw "$Description must not contain '$Needle': $PathValue"
+  }
+}
+
+function Assert-PackagedCsp {
+  param([Parameter(Mandatory = $true)][string]$IndexPath)
+
+  Assert-FileContains -PathValue $IndexPath -Needle 'http-equiv="Content-Security-Policy"' -Description "Packaged renderer entry"
+  Assert-FileContains -PathValue $IndexPath -Needle "default-src 'self'" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "script-src 'self'" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "object-src 'none'" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "base-uri 'none'" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "frame-ancestors 'none'" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "http://127.0.0.1:8000" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "http://localhost:8000" -Description "Packaged renderer CSP"
+  Assert-FileContains -PathValue $IndexPath -Needle "http://[::1]:8000" -Description "Packaged renderer CSP"
+  Assert-FileDoesNotContain -PathValue $IndexPath -Needle "https://cdn." -Description "Packaged renderer entry"
+  Assert-FileDoesNotContain -PathValue $IndexPath -Needle "http://cdn." -Description "Packaged renderer entry"
+  Assert-FileDoesNotContain -PathValue $IndexPath -Needle "http://unpkg.com" -Description "Packaged renderer entry"
+  Assert-FileDoesNotContain -PathValue $IndexPath -Needle "https://unpkg.com" -Description "Packaged renderer entry"
+}
+
+function Assert-PackagedElectronSecurityFiles {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  $mainPath = Join-Path $PathValue "resources/app/dist-electron/electron/main.js"
+  $preloadPath = Join-Path $PathValue "resources/app/dist-electron/electron/preload.js"
+  $securityPath = Join-Path $PathValue "resources/app/dist-electron/electron/security.js"
+  $backendPath = Join-Path $PathValue "resources/app/dist-electron/electron/backend.js"
+
+  Assert-FileContains -PathValue $mainPath -Needle "SECURE_WEB_PREFERENCES" -Description "Packaged Electron main entry"
+  Assert-FileContains -PathValue $mainPath -Needle "setPermissionRequestHandler" -Description "Packaged Electron main entry"
+  Assert-FileContains -PathValue $mainPath -Needle "setWindowOpenHandler" -Description "Packaged Electron main entry"
+  Assert-FileContains -PathValue $mainPath -Needle "isAllowedAppNavigation" -Description "Packaged Electron main entry"
+  Assert-FileDoesNotContain -PathValue $mainPath -Needle "VITE_DEV_SERVER_URL=http" -Description "Packaged Electron main entry"
+
+  Assert-FileContains -PathValue $preloadPath -Needle "contextBridge.exposeInMainWorld" -Description "Packaged Electron preload entry"
+  Assert-FileContains -PathValue $preloadPath -Needle "chroniclex" -Description "Packaged Electron preload entry"
+  Assert-FileContains -PathValue $preloadPath -Needle "selectDirectory" -Description "Packaged Electron preload entry"
+  Assert-FileDoesNotContain -PathValue $preloadPath -Needle "ipcRenderer.send(" -Description "Packaged Electron preload entry"
+  Assert-FileDoesNotContain -PathValue $preloadPath -Needle "ipcRenderer.on(" -Description "Packaged Electron preload entry"
+
+  Assert-FileContains -PathValue $securityPath -Needle "nodeIntegration: false" -Description "Packaged Electron security module"
+  Assert-FileContains -PathValue $securityPath -Needle "contextIsolation: true" -Description "Packaged Electron security module"
+  Assert-FileContains -PathValue $securityPath -Needle "sandbox: true" -Description "Packaged Electron security module"
+  Assert-FileContains -PathValue $securityPath -Needle "DEFAULT_API_BASE_URL" -Description "Packaged Electron security module"
+  Assert-FileContains -PathValue $securityPath -Needle "must use a loopback host" -Description "Packaged Electron security module"
+
+  Assert-FileContains -PathValue $backendPath -Needle "CHRONICLEX_DESKTOP_BACKEND_MODE" -Description "Packaged backend bootstrap module"
+  Assert-FileContains -PathValue $backendPath -Needle "CHRONICLEX_BACKEND_RESOURCE_DIR" -Description "Packaged backend bootstrap module"
+  Assert-FileContains -PathValue $backendPath -Needle "resourcesPath" -Description "Packaged backend bootstrap module"
+  Assert-FileContains -PathValue $backendPath -Needle "desktop-backend.out.log" -Description "Packaged backend bootstrap module"
+}
+
 function Assert-NoRuntimeStateInPackage {
   param([Parameter(Mandatory = $true)][string]$PathValue)
 
@@ -138,6 +216,8 @@ function Assert-PackagedPreviewStructure {
   Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "locales") -Description "Electron locale directory"
   Assert-DirectoryHasFiles -PathValue (Join-Path $PathValue "resources/app/dist/assets") -Description "Packaged renderer assets"
   Assert-PackageManifest -ManifestPath (Join-Path $PathValue "resources/app/package.json")
+  Assert-PackagedCsp -IndexPath (Join-Path $PathValue "resources/app/dist/index.html")
+  Assert-PackagedElectronSecurityFiles -PathValue $PathValue
   Assert-NoRuntimeStateInPackage -PathValue $PathValue
 
   Write-Host "Packaged preview artifact structure is valid."
