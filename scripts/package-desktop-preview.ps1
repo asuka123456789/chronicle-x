@@ -401,13 +401,37 @@ Copy-Item -LiteralPath $launcherTemplate -Destination (Join-Path $packagePath "S
 Set-Content -LiteralPath (Join-Path $packagePath "README.txt") -Encoding UTF8 -Value @"
 Chronicle X Windows technical-preview package
 
-Start with:
+Quick start:
   powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1
 
-This package contains the Electron desktop shell. The Python backend must already be installed in the active Python environment:
+What this package is:
+  - a portable Windows technical-preview folder for internal testing;
+  - the packaged Electron desktop shell and renderer assets;
+  - an external-backend preview that starts an already installed Chronicle X Python backend.
+
+What this package is not yet:
+  - not a signed installer;
+  - not an auto-updating release;
+  - not a clean-machine bundle with an embedded Python runtime;
+  - not a consumer uninstall/migration flow.
+
+Backend prerequisite:
+  The Python backend must already be installed in the active Python environment. From a Chronicle X repository checkout, run:
   python -m pip install -e <repo-root>
 
-This is not a signed installer and does not bundle Python yet. Runtime data is stored under %LOCALAPPDATA%\ChronicleX by default.
+Runtime data:
+  Runtime data is stored under %LOCALAPPDATA%\ChronicleX by default. To keep preview data isolated, pass:
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -DataRoot <path>
+
+Smoke test without opening the desktop window:
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest
+
+Useful troubleshooting files:
+  - RELEASE-MANIFEST.json records package metadata and key artifact SHA-256 hashes.
+  - resources\backend\BACKEND-RUNTIME-LAYOUT.json records the future bundled-backend layout contract.
+  - Launcher/backend logs are written under the selected data root, not inside this package folder.
+
+Keep this folder read-only after packaging when possible. If files are edited in place, rerun the repository package smoke test so RELEASE-MANIFEST.json hashes are regenerated and verified.
 "@
 Write-ReleaseManifest `
   -RepoRoot $repoRoot `
