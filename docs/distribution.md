@@ -16,6 +16,21 @@ This is suitable for technical testers who can work from a repository checkout. 
 
 The Windows CI job uploads the same smoke-tested folder as the `chroniclex-win32-x64-technical-preview` artifact after the package smoke gate passes. That artifact is a verified technical-preview folder, not an installer; it still requires the Python backend prerequisite described below.
 
+To consume the CI artifact from a successful `ci` run, download `chroniclex-win32-x64-technical-preview` from the run's **Artifacts** panel or with GitHub CLI:
+
+```powershell
+$artifactRoot = Join-Path $env:TEMP "chroniclex-ci-artifact-check"
+Remove-Item -LiteralPath $artifactRoot -Recurse -Force -ErrorAction SilentlyContinue
+gh run download <run-id> -n chroniclex-win32-x64-technical-preview -D $artifactRoot
+Get-ChildItem -LiteralPath $artifactRoot
+```
+
+After extraction, the folder should contain `Chronicle X.exe`, `Start-ChronicleX.ps1`, `README.txt`, `RELEASE-MANIFEST.json`, packaged renderer/Electron files under `resources/app/`, and `resources/backend/BACKEND-RUNTIME-LAYOUT.json`. Run the package-local smoke test from inside the extracted folder with an isolated data root before sharing it with a tester:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>
+```
+
 ## Runtime data locations
 
 Runtime state must not implicitly depend on the repository checkout. The default data contract is:
@@ -138,7 +153,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -Smok
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DesktopSmokeTest -DataRoot <temp-path>
 ```
 
-The package includes `RELEASE-MANIFEST.json`, a machine-readable manifest with schema version, package name, source commit when available, external-backend/bundled-Python flags, relative file renderer asset contract, optional desktop readiness probe expectations, total file count/bytes, and SHA-256 entries for the key launch/security/readiness artifacts. The smoke gate independently recomputes those key hashes plus the package totals so the manifest is evidence about the artifact, not just packager intent. The package-local `README.txt` records quick start, backend prerequisites, runtime-data isolation, smoke-test commands, troubleshooting files, and the current non-installer limitations. Repository smoke failures should be triaged from the emitted data-root diagnostics first, especially `<data-root>/desktop-package-startup.json`, `<data-root>/logs/desktop-package-api.err.log`, `<data-root>/desktop-ready.json`, `<data-root>/desktop-ready.json.log`, the target-port `netstat` section, and the matching-process snapshot. This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
+The package includes `RELEASE-MANIFEST.json`, a machine-readable manifest with schema version, package name, source commit when available, external-backend/bundled-Python flags, relative file renderer asset contract, optional desktop readiness probe expectations, total file count/bytes, and SHA-256 entries for the key launch/security/readiness artifacts. The smoke gate independently recomputes those key hashes plus the package totals so the manifest is evidence about the artifact, not just packager intent. The package-local `README.txt` records quick start, backend prerequisites, runtime-data isolation, smoke-test commands, GitHub Actions artifact identity, `desktop-ready.json.rendererProbe` troubleshooting fields, and the current non-installer limitations. Repository smoke failures should be triaged from the emitted data-root diagnostics first, especially `<data-root>/desktop-package-startup.json`, `<data-root>/logs/desktop-package-api.err.log`, `<data-root>/desktop-ready.json`, `<data-root>/desktop-ready.json.log`, the target-port `netstat` section, and the matching-process snapshot. This package is useful for internal testers because it no longer requires running Electron from `frontend/node_modules` directly. It still requires the Python backend to be installed in the active Python environment, for example:
 
 ```powershell
 python -m pip install -e <repo-root>

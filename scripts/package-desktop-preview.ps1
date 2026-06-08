@@ -417,6 +417,8 @@ What this package is:
   - a portable Windows technical-preview folder for internal testing;
   - the packaged Electron desktop shell and renderer assets;
   - an external-backend preview that starts an already installed Chronicle X Python backend.
+  CI publishes the same smoke-tested folder as the GitHub Actions artifact:
+  chroniclex-win32-x64-technical-preview
 
 What this package is not yet:
   - not a signed installer;
@@ -434,6 +436,14 @@ Runtime data:
 
 Smoke test without opening the desktop window:
   powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest
+
+Optional desktop readiness smoke:
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DesktopSmokeTest
+  This writes <data-root>\desktop-ready.json with rendererProbe evidence:
+    - rendererProbe.documentTitle
+    - rendererProbe.headlineText
+    - rendererProbe.mainTextPreview
+    - rendererProbe.hasRootElement
 
 Useful troubleshooting files:
   - RELEASE-MANIFEST.json records package metadata and key artifact SHA-256 hashes.

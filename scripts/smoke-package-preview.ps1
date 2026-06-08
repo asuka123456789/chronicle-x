@@ -323,6 +323,15 @@ function Assert-PackagedCsp {
   Assert-FileDoesNotContain -PathValue $IndexPath -Needle "https://unpkg.com" -Description "Packaged renderer entry"
 }
 
+function Assert-PackagedReadme {
+  param([Parameter(Mandatory = $true)][string]$ReadmePath)
+
+  Assert-FileContains -PathValue $ReadmePath -Needle "chroniclex-win32-x64-technical-preview" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "-DesktopSmokeTest" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "rendererProbe.documentTitle" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "rendererProbe.hasRootElement" -Description "Packaged preview README"
+}
+
 function Assert-PackagedElectronSecurityFiles {
   param([Parameter(Mandatory = $true)][string]$PathValue)
 
@@ -569,6 +578,7 @@ function Assert-PackagedPreviewStructure {
   Assert-PackagedElectronSecurityFiles -PathValue $PathValue
   Assert-BackendRuntimeLayoutManifest -PathValue $PathValue
   Assert-ReleaseManifest -PathValue $PathValue
+  Assert-PackagedReadme -ReadmePath (Join-Path $PathValue "README.txt")
   Assert-NoRuntimeStateInPackage -PathValue $PathValue
 
   Write-Host "Packaged preview artifact structure is valid."
