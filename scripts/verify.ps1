@@ -18,6 +18,7 @@ Invoke-Checked { python -m pytest }
 
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-desktop-preview.ps1 -DryRun }
+Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke-package-preview.ps1 -DryRun }
 
 $desktopPreviewSmokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-desktop-preview-smoke-$([guid]::NewGuid())"
 try {

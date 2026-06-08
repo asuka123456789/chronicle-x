@@ -107,7 +107,20 @@ Start the packaged technical preview with:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1
 ```
 
-Smoke-test the packaged launcher without opening the desktop shell:
+Smoke-test the packaged artifact without opening the desktop shell:
+
+```powershell
+.\scripts\smoke-package-preview.ps1
+```
+
+or from the frontend workspace:
+
+```powershell
+cd frontend
+npm run package:preview:win:smoke
+```
+
+The package-local launcher can still be smoke-tested directly when a package already exists:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>
