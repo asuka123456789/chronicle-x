@@ -267,6 +267,12 @@ if (-not $SkipBuild) {
   }
 }
 
+$ensureElectronScript = Join-Path $PSScriptRoot "ensure-electron-runtime.ps1"
+if (-not (Test-Path -LiteralPath $ensureElectronScript)) {
+  throw "Electron runtime preparation script is missing: $ensureElectronScript"
+}
+& $ensureElectronScript -FrontendRoot $frontendRoot
+
 $electronExe = Resolve-ElectronExecutable -FrontendRoot $frontendRoot
 $electronDist = Split-Path -Parent $electronExe
 $electronExeName = Split-Path -Leaf $electronExe
