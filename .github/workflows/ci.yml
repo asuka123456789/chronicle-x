@@ -66,6 +66,9 @@ jobs:
       - name: Smoke-test Windows packaged technical preview
         shell: pwsh
         run: .\scripts\smoke-package-preview.ps1 -ApiPort 8030
+      - name: Verify existing Windows technical-preview package
+        shell: pwsh
+        run: .\scripts\smoke-package-preview.ps1 -SkipPackageBuild -ApiPort 8032
       - name: Upload Windows technical-preview package
         uses: actions/upload-artifact@v4
         with:

@@ -14,7 +14,7 @@ The current verified path is:
 
 This is suitable for technical testers who can work from a repository checkout. It is not yet a double-click installer, signed release, auto-updating app, or bundled Python backend runtime.
 
-The Windows CI job uploads the same smoke-tested folder as the `chroniclex-win32-x64-technical-preview` artifact after the package smoke gate passes. That artifact is a verified technical-preview folder, not an installer; it still requires the Python backend prerequisite described below.
+The Windows CI job uploads the same smoke-tested folder as the `chroniclex-win32-x64-technical-preview` artifact after the package smoke gate passes and the same folder is rechecked through the existing-package `-SkipPackageBuild` smoke path. That artifact is a verified technical-preview folder, not an installer; it still requires the Python backend prerequisite described below.
 
 To consume the CI artifact from a successful `ci` run, download `chroniclex-win32-x64-technical-preview` from the run's **Artifacts** panel or with GitHub CLI:
 
