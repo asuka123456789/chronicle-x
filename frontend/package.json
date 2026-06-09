@@ -13,7 +13,7 @@
     "security:electron": "tsc -p tsconfig.node.json && node --test tests/electron-security.test.mjs",
     "package:preview:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/package-desktop-preview.ps1",
     "package:preview:win:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1",
-    "package:preview:win:verify-existing": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1 -SkipBuild",
+    "package:preview:win:verify-existing": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1 -SkipPackageBuild",
     "package:preview:win:smoke:ui": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/smoke-package-preview.ps1 -LaunchDesktop"
   },
   "dependencies": {

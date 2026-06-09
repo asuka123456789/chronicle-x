@@ -31,6 +31,16 @@ After extraction, the folder should contain `Chronicle X.exe`, `Start-ChronicleX
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest -DataRoot <temp-path>
 ```
 
+From a repository checkout, verify an already extracted package folder without rebuilding it by pointing the smoke script at that folder's release root and passing `-SkipPackageBuild`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke-package-preview.ps1 `
+  -SkipPackageBuild `
+  -ReleaseRoot <parent-of-package-folder> `
+  -PackageName ChronicleX-win32-x64-technical-preview `
+  -DataRoot <temp-path>
+```
+
 ## Runtime data locations
 
 Runtime state must not implicitly depend on the repository checkout. The default data contract is:

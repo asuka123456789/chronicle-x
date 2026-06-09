@@ -6,6 +6,7 @@ param(
   [int]$ApiStartupTimeoutSeconds = 45,
   [int]$DesktopStartupTimeoutSeconds = 20,
   [switch]$SkipBuild,
+  [switch]$SkipPackageBuild,
   [switch]$DryRun,
   [switch]$LaunchDesktop,
   [switch]$KeepDataRoot
@@ -633,27 +634,36 @@ Write-Host "Package path: $packagePath"
 Write-Host "Data root: $resolvedDataRoot"
 Write-Host "API port: $ApiPort"
 Write-Host "Build frontend: $(-not $SkipBuild)"
+Write-Host "Build package: $(-not $SkipPackageBuild)"
 Write-Host "Launch desktop: $LaunchDesktop"
 
 if ($DryRun) {
-  Write-Host "Dry run complete. No package was built and no backend was started."
+  Write-Host "Dry run complete. No package was built or verified and no backend was started."
   exit 0
 }
 
 try {
-  $packageArgs = @(
-    "-ReleaseRoot",
-    $resolvedReleaseRoot,
-    "-PackageName",
-    $PackageName,
-    "-Force"
-  )
-  if ($SkipBuild) {
-    $packageArgs += "-SkipBuild"
+  if ($SkipPackageBuild) {
+    if (-not (Test-Path -LiteralPath $packagePath)) {
+      throw "Cannot verify existing packaged preview because package path is missing: $packagePath"
+    }
+    Write-Host "Skipping package build; verifying existing packaged technical preview."
   }
-  Invoke-Checked `
-    -Description "Building packaged technical preview" `
-    -Command { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package-desktop-preview.ps1") @packageArgs }
+  else {
+    $packageArgs = @(
+      "-ReleaseRoot",
+      $resolvedReleaseRoot,
+      "-PackageName",
+      $PackageName,
+      "-Force"
+    )
+    if ($SkipBuild) {
+      $packageArgs += "-SkipBuild"
+    }
+    Invoke-Checked `
+      -Description "Building packaged technical preview" `
+      -Command { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package-desktop-preview.ps1") @packageArgs }
+  }
 
   if (-not (Test-Path -LiteralPath $launcherPath)) {
     throw "Packaged preview launcher is missing: $launcherPath"
