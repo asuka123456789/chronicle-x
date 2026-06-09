@@ -64,6 +64,41 @@ function Resolve-FreeTcpPort {
   throw "Unable to find a free loopback TCP port in range $StartPort-$EndPort."
 }
 
+function Remove-TempPathIfSafe {
+  param([Parameter(Mandatory = $true)][string]$PathValue)
+
+  $resolvedPath = [System.IO.Path]::GetFullPath($PathValue)
+  $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+  if (
+    $resolvedPath.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+    (Test-Path -LiteralPath $resolvedPath)
+  ) {
+    Remove-Item -LiteralPath $resolvedPath -Recurse -Force
+  }
+}
+
+function Update-ReleaseManifestKeyArtifact {
+  param(
+    [Parameter(Mandatory = $true)]$Manifest,
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)][string]$RelativePath
+  )
+
+  $artifact = $Manifest.key_artifacts |
+    Where-Object { $_.path -eq $RelativePath } |
+    Select-Object -First 1
+  if ($null -eq $artifact) {
+    throw "Test fixture release manifest is missing key artifact: $RelativePath"
+  }
+
+  $artifactPath = Join-Path $PackagePath $RelativePath
+  $oldBytes = [int64]$artifact.bytes
+  $artifactFile = Get-Item -LiteralPath $artifactPath
+  $artifact.bytes = [int64]$artifactFile.Length
+  $artifact.sha256 = (Get-FileHash -LiteralPath $artifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $Manifest.total_bytes = [int64]$Manifest.total_bytes + ([int64]$artifactFile.Length - $oldBytes)
+}
+
 function Assert-DesktopPreviewStartupDiagnostics {
   param([Parameter(Mandatory = $true)][string]$DataRoot)
 
@@ -229,14 +264,7 @@ try {
 }
 finally {
   $blockedPortListener.Stop()
-  $resolvedFailureRoot = [System.IO.Path]::GetFullPath($desktopPreviewFailureRoot)
-  $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
-  if (
-    $resolvedFailureRoot.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
-    (Test-Path -LiteralPath $resolvedFailureRoot)
-  ) {
-    Remove-Item -LiteralPath $resolvedFailureRoot -Recurse -Force
-  }
+  Remove-TempPathIfSafe -PathValue $desktopPreviewFailureRoot
 }
 
 if (Test-PythonModule -Name "ruff") {
@@ -270,6 +298,37 @@ if (Test-Path -LiteralPath "frontend/node_modules") {
   }
 
   $packageName = "ChronicleX-win32-x64-technical-preview"
+  $manifestTamperReleaseRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-manifest-tamper-smoke-$([guid]::NewGuid())"
+  $manifestTamperDataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-manifest-tamper-data-$([guid]::NewGuid())"
+  try {
+    New-Item -ItemType Directory -Path $manifestTamperReleaseRoot | Out-Null
+    Copy-Item -LiteralPath (Join-Path "release" $packageName) -Destination $manifestTamperReleaseRoot -Recurse -Force
+    $releaseManifestPath = Join-Path $manifestTamperReleaseRoot "$packageName/RELEASE-MANIFEST.json"
+    $releaseManifest = Get-Content -LiteralPath $releaseManifestPath -Raw | ConvertFrom-Json
+    $releaseManifest.consumer_installer = $true
+    $releaseManifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $releaseManifestPath -Encoding UTF8
+
+    $manifestTamperPort = Resolve-FreeTcpPort
+    Invoke-ExpectedFailure `
+      -ExpectedMessage "Release manifest must not identify this package as a consumer installer." `
+      -Command {
+        powershell `
+          -NoProfile `
+          -ExecutionPolicy Bypass `
+          -File .\scripts\smoke-package-preview.ps1 `
+          -SkipPackageBuild `
+          -ReleaseRoot $manifestTamperReleaseRoot `
+          -PackageName $packageName `
+          -DataRoot $manifestTamperDataRoot `
+          -ApiPort $manifestTamperPort
+      }
+  }
+  finally {
+    foreach ($pathToClean in @($manifestTamperReleaseRoot, $manifestTamperDataRoot)) {
+      Remove-TempPathIfSafe -PathValue $pathToClean
+    }
+  }
+
   $runtimeMismatchReleaseRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-runtime-mismatch-smoke-$([guid]::NewGuid())"
   $runtimeMismatchDataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-runtime-mismatch-data-$([guid]::NewGuid())"
   try {
@@ -282,17 +341,10 @@ if (Test-Path -LiteralPath "frontend/node_modules") {
 
     $releaseManifestPath = Join-Path $runtimeMismatchReleaseRoot "$packageName/RELEASE-MANIFEST.json"
     $releaseManifest = Get-Content -LiteralPath $releaseManifestPath -Raw | ConvertFrom-Json
-    $runtimeLayoutArtifact = $releaseManifest.key_artifacts |
-      Where-Object { $_.path -eq "resources/backend/BACKEND-RUNTIME-LAYOUT.json" } |
-      Select-Object -First 1
-    if ($null -eq $runtimeLayoutArtifact) {
-      throw "Test fixture release manifest is missing the backend runtime layout key artifact."
-    }
-    $oldRuntimeLayoutBytes = [int64]$runtimeLayoutArtifact.bytes
-    $runtimeLayoutFile = Get-Item -LiteralPath $runtimeLayoutPath
-    $runtimeLayoutArtifact.bytes = [int64]$runtimeLayoutFile.Length
-    $runtimeLayoutArtifact.sha256 = (Get-FileHash -LiteralPath $runtimeLayoutPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $releaseManifest.total_bytes = [int64]$releaseManifest.total_bytes + ([int64]$runtimeLayoutFile.Length - $oldRuntimeLayoutBytes)
+    Update-ReleaseManifestKeyArtifact `
+      -Manifest $releaseManifest `
+      -PackagePath (Join-Path $runtimeMismatchReleaseRoot $packageName) `
+      -RelativePath "resources/backend/BACKEND-RUNTIME-LAYOUT.json"
     $releaseManifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $releaseManifestPath -Encoding UTF8
 
     $runtimeMismatchPort = Resolve-FreeTcpPort
@@ -312,14 +364,7 @@ if (Test-Path -LiteralPath "frontend/node_modules") {
   }
   finally {
     foreach ($pathToClean in @($runtimeMismatchReleaseRoot, $runtimeMismatchDataRoot)) {
-      $resolvedPath = [System.IO.Path]::GetFullPath($pathToClean)
-      $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
-      if (
-        $resolvedPath.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
-        (Test-Path -LiteralPath $resolvedPath)
-      ) {
-        Remove-Item -LiteralPath $resolvedPath -Recurse -Force
-      }
+      Remove-TempPathIfSafe -PathValue $pathToClean
     }
   }
 }

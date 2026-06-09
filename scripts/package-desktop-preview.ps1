@@ -439,6 +439,7 @@ Backend prerequisite:
 Runtime data:
   Runtime data is stored under %LOCALAPPDATA%\ChronicleX by default. To keep preview data isolated, pass:
   powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -DataRoot <path>
+  The external Python backend is started with this data root as its working directory so the package folder can stay read-only.
 
 Smoke test without opening the desktop window:
   powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChronicleX.ps1 -SmokeTest

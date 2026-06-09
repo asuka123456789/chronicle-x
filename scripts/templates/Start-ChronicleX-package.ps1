@@ -179,7 +179,7 @@ function Write-StartupDiagnostics {
     backend_mode = "external"
     python_path = $pythonPath
     backend_command = "python $($backendArgs -join ' ')"
-    backend_working_directory = $PSScriptRoot
+    backend_working_directory = $backendWorkingDirectory
     backend_stdout_log = $apiStdoutLog
     backend_stderr_log = $apiStderrLog
     backend_process_id = $processId
@@ -378,6 +378,7 @@ $rendererDistDirectory = Join-Path $PSScriptRoot "resources/app/dist"
 $electronMainDirectory = Join-Path $PSScriptRoot "resources/app/dist-electron/electron"
 $databaseFullPath = Join-Path $dataRootFullPath "chroniclex.sqlite3"
 $logDirectory = Join-Path $dataRootFullPath "logs"
+$backendWorkingDirectory = $dataRootFullPath
 $apiStdoutLog = Join-Path $logDirectory "desktop-package-api.out.log"
 $apiStderrLog = Join-Path $logDirectory "desktop-package-api.err.log"
 $startupDiagnosticsPath = Join-Path $dataRootFullPath "desktop-package-startup.json"
@@ -397,6 +398,7 @@ Write-Host "Data root: $dataRootFullPath"
 Write-Host "API origin: $apiOrigin"
 Write-Host "Database: $databaseFullPath"
 Write-Host "Backend command: python $($backendArgs -join ' ')"
+Write-Host "Backend working directory: $backendWorkingDirectory"
 Write-Host "Backend logs: $apiStdoutLog ; $apiStderrLog"
 Write-Host "Startup diagnostics: $startupDiagnosticsPath"
 if ($SmokeTest -and -not $DesktopSmokeTest) {
@@ -461,7 +463,7 @@ try {
     $apiProcess = Start-Process `
       -FilePath $pythonPath `
       -ArgumentList $backendArgs `
-      -WorkingDirectory $PSScriptRoot `
+      -WorkingDirectory $backendWorkingDirectory `
       -RedirectStandardOutput $apiStdoutLog `
       -RedirectStandardError $apiStderrLog `
       -WindowStyle Hidden `

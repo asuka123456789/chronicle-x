@@ -329,8 +329,13 @@ function Assert-PackagedReadme {
 
   Assert-FileContains -PathValue $ReadmePath -Needle "chroniclex-win32-x64-technical-preview" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "Python 3.11+" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "external-backend preview" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "GitHub Actions artifact" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "not a consumer installer" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "not a clean-machine bundle with an embedded Python runtime" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "data root as its working directory" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "-DesktopSmokeTest" -Description "Packaged preview README"
+  Assert-FileContains -PathValue $ReadmePath -Needle "RELEASE-MANIFEST.json records package metadata and key artifact SHA-256 hashes" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "rendererProbe.documentTitle" -Description "Packaged preview README"
   Assert-FileContains -PathValue $ReadmePath -Needle "rendererProbe.hasRootElement" -Description "Packaged preview README"
 }
@@ -585,6 +590,12 @@ function Assert-PackagedStartupDiagnostics {
   }
   if ($diagnostics.package_path -ne $PackagePath) {
     throw "Packaged startup diagnostics package_path is unexpected: $($diagnostics.package_path)"
+  }
+  if ($diagnostics.backend_working_directory -ne $PathValue) {
+    throw "Packaged startup diagnostics backend_working_directory should be the data root, got: $($diagnostics.backend_working_directory)"
+  }
+  if ($diagnostics.backend_working_directory -eq $PackagePath) {
+    throw "Packaged startup diagnostics must not use the package folder as the backend working directory."
   }
   foreach ($field in @("api_origin", "database_path", "python_path", "backend_command", "backend_stdout_log", "backend_stderr_log")) {
     if ($null -eq $diagnostics.$field -or [string]::IsNullOrWhiteSpace([string]$diagnostics.$field)) {
