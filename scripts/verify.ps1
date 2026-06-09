@@ -8,6 +8,34 @@ function Invoke-Checked {
   }
 }
 
+function Invoke-ExpectedFailure {
+  param(
+    [Parameter(Mandatory = $true)][scriptblock]$Command,
+    [Parameter(Mandatory = $true)][string]$ExpectedMessage
+  )
+
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    $output = & $Command 2>&1
+    $exitCode = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+
+  if ($exitCode -eq 0) {
+    $output | ForEach-Object { Write-Warning $_ }
+    throw "Expected command to fail, but it exited successfully."
+  }
+
+  $outputText = $output -join [Environment]::NewLine
+  if (-not $outputText.Contains($ExpectedMessage)) {
+    $output | ForEach-Object { Write-Warning $_ }
+    throw "Expected failing command output to contain '$ExpectedMessage'."
+  }
+}
+
 function Test-PythonModule {
   param([Parameter(Mandatory = $true)][string]$Name)
   python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('$Name') else 1)"
@@ -111,6 +139,35 @@ Invoke-Checked { python -m pytest }
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-desktop-preview.ps1 -DryRun }
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-desktop-preview.ps1 -DryRun }
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke-package-preview.ps1 -DryRun }
+
+$missingPackageReleaseRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-missing-package-smoke-$([guid]::NewGuid())"
+$missingPackageDataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-missing-package-data-$([guid]::NewGuid())"
+try {
+  Invoke-ExpectedFailure `
+    -ExpectedMessage "Cannot verify existing packaged preview because package path is missing" `
+    -Command {
+      powershell `
+        -NoProfile `
+        -ExecutionPolicy Bypass `
+        -File .\scripts\smoke-package-preview.ps1 `
+        -SkipPackageBuild `
+        -ReleaseRoot $missingPackageReleaseRoot `
+        -PackageName MissingChronicleXPackage `
+        -DataRoot $missingPackageDataRoot
+    }
+}
+finally {
+  foreach ($pathToClean in @($missingPackageReleaseRoot, $missingPackageDataRoot)) {
+    $resolvedPath = [System.IO.Path]::GetFullPath($pathToClean)
+    $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+    if (
+      $resolvedPath.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+      (Test-Path -LiteralPath $resolvedPath)
+    ) {
+      Remove-Item -LiteralPath $resolvedPath -Recurse -Force
+    }
+  }
+}
 
 $desktopPreviewSmokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-desktop-preview-smoke-$([guid]::NewGuid())"
 try {
