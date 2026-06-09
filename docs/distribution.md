@@ -42,6 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke-package-prev
 ```
 
 See [docs/release-checklist.md](release-checklist.md) for the maintainer-facing pre-handoff checklist that ties CI run identity, artifact download, existing-package verification, and allowed release claims together.
+See [docs/bundled-runtime.md](bundled-runtime.md) for the future bundled Python runtime design constraints and clean-machine release gates.
 
 ## Runtime data locations
 

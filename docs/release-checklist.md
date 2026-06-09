@@ -240,4 +240,6 @@ Before a future release is marketed as a normal double-click desktop app, the pi
 - deeper packaged UI automation beyond the current DOM readiness probe;
 - no leakage of document preview bodies, raw image bytes, plugin provenance keys, or unrelated parent-process environment secrets in logs.
 
+See [docs/bundled-runtime.md](bundled-runtime.md) for the bundled Python runtime architecture constraints behind these gates.
+
 Until those gates exist and pass in CI or a documented release workflow, keep README, distribution docs, package manifests, and tester instructions explicit that the artifact is a technical preview.
