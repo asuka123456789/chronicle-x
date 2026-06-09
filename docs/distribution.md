@@ -41,6 +41,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke-package-prev
   -DataRoot <temp-path>
 ```
 
+See [docs/release-checklist.md](release-checklist.md) for the maintainer-facing pre-handoff checklist that ties CI run identity, artifact download, existing-package verification, and allowed release claims together.
+
 ## Runtime data locations
 
 Runtime state must not implicitly depend on the repository checkout. The default data contract is:

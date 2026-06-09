@@ -200,6 +200,7 @@ benchmarks/                 Repeatable performance harnesses
 - [`docs/architecture.md`](docs/architecture.md) — system boundaries, event-first architecture, API and desktop structure.
 - [`docs/collectors.md`](docs/collectors.md) — built-in collectors, plugin lifecycle, trust diagnostics, and authoring contract.
 - [`docs/distribution.md`](docs/distribution.md) — source preview, runtime data directories, and packaged-release gates.
+- [`docs/release-checklist.md`](docs/release-checklist.md) — CI artifact handoff, existing-package verification, tester notes, and release-claim boundaries.
 - [`docs/privacy-security.md`](docs/privacy-security.md) — privacy defaults, security risks, and engineering controls.
 - [`docs/examples.md`](docs/examples.md) — CLI/API examples for collection, search, reports, documents, and photos.
 - [`docs/roadmap.md`](docs/roadmap.md) — delivered foundation, hardening work, and next product problems.
