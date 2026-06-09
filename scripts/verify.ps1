@@ -268,4 +268,58 @@ if (Test-Path -LiteralPath "frontend/node_modules") {
       -SkipBuild `
       -ApiPort $packagedPreviewPort
   }
+
+  $packageName = "ChronicleX-win32-x64-technical-preview"
+  $runtimeMismatchReleaseRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-runtime-mismatch-smoke-$([guid]::NewGuid())"
+  $runtimeMismatchDataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "chroniclex-runtime-mismatch-data-$([guid]::NewGuid())"
+  try {
+    New-Item -ItemType Directory -Path $runtimeMismatchReleaseRoot | Out-Null
+    Copy-Item -LiteralPath (Join-Path "release" $packageName) -Destination $runtimeMismatchReleaseRoot -Recurse -Force
+    $runtimeLayoutPath = Join-Path $runtimeMismatchReleaseRoot "$packageName/resources/backend/BACKEND-RUNTIME-LAYOUT.json"
+    $runtimeLayout = Get-Content -LiteralPath $runtimeLayoutPath -Raw | ConvertFrom-Json
+    $runtimeLayout.bundled_python = $true
+    $runtimeLayout | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $runtimeLayoutPath -Encoding UTF8
+
+    $releaseManifestPath = Join-Path $runtimeMismatchReleaseRoot "$packageName/RELEASE-MANIFEST.json"
+    $releaseManifest = Get-Content -LiteralPath $releaseManifestPath -Raw | ConvertFrom-Json
+    $runtimeLayoutArtifact = $releaseManifest.key_artifacts |
+      Where-Object { $_.path -eq "resources/backend/BACKEND-RUNTIME-LAYOUT.json" } |
+      Select-Object -First 1
+    if ($null -eq $runtimeLayoutArtifact) {
+      throw "Test fixture release manifest is missing the backend runtime layout key artifact."
+    }
+    $oldRuntimeLayoutBytes = [int64]$runtimeLayoutArtifact.bytes
+    $runtimeLayoutFile = Get-Item -LiteralPath $runtimeLayoutPath
+    $runtimeLayoutArtifact.bytes = [int64]$runtimeLayoutFile.Length
+    $runtimeLayoutArtifact.sha256 = (Get-FileHash -LiteralPath $runtimeLayoutPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $releaseManifest.total_bytes = [int64]$releaseManifest.total_bytes + ([int64]$runtimeLayoutFile.Length - $oldRuntimeLayoutBytes)
+    $releaseManifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $releaseManifestPath -Encoding UTF8
+
+    $runtimeMismatchPort = Resolve-FreeTcpPort
+    Invoke-ExpectedFailure `
+      -ExpectedMessage "Release manifest bundled_python (False) does not match backend runtime layout (True)" `
+      -Command {
+        powershell `
+          -NoProfile `
+          -ExecutionPolicy Bypass `
+          -File .\scripts\smoke-package-preview.ps1 `
+          -SkipPackageBuild `
+          -ReleaseRoot $runtimeMismatchReleaseRoot `
+          -PackageName $packageName `
+          -DataRoot $runtimeMismatchDataRoot `
+          -ApiPort $runtimeMismatchPort
+      }
+  }
+  finally {
+    foreach ($pathToClean in @($runtimeMismatchReleaseRoot, $runtimeMismatchDataRoot)) {
+      $resolvedPath = [System.IO.Path]::GetFullPath($pathToClean)
+      $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+      if (
+        $resolvedPath.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+        (Test-Path -LiteralPath $resolvedPath)
+      ) {
+        Remove-Item -LiteralPath $resolvedPath -Recurse -Force
+      }
+    }
+  }
 }

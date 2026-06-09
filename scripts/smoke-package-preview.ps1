@@ -476,16 +476,27 @@ function Assert-ReleaseManifest {
     }
     Assert-ManifestArtifactMatchesFile -PackagePath $PathValue -Entry $entry
   }
+
+  return $manifest
 }
 
 function Assert-BackendRuntimeLayoutManifest {
-  param([Parameter(Mandatory = $true)][string]$PathValue)
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue,
+    [Parameter(Mandatory = $true)]$ReleaseManifest
+  )
 
   $manifestPath = Join-Path $PathValue "resources/backend/BACKEND-RUNTIME-LAYOUT.json"
   Assert-PathExists -PathValue $manifestPath -Description "Backend runtime layout manifest"
   $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   if ($manifest.schema -ne "chroniclex.backend-runtime-layout.v1") {
     throw "Backend runtime layout manifest schema is unexpected: $($manifest.schema)"
+  }
+  if ($ReleaseManifest.backend_mode -ne $manifest.backend_mode) {
+    throw "Release manifest backend_mode ($($ReleaseManifest.backend_mode)) does not match backend runtime layout ($($manifest.backend_mode))."
+  }
+  if ($ReleaseManifest.bundled_python -ne $manifest.bundled_python) {
+    throw "Release manifest bundled_python ($($ReleaseManifest.bundled_python)) does not match backend runtime layout ($($manifest.bundled_python))."
   }
   if ($manifest.status -ne "not_bundled") {
     throw "Backend runtime layout manifest must record not_bundled status for this technical preview."
@@ -515,8 +526,16 @@ function Assert-BackendRuntimeLayoutManifest {
     throw "Backend runtime layout manifest has unexpected app package: $($manifest.app_package)"
   }
 
-  Assert-PathMissing -PathValue (Join-Path $PathValue "resources/backend/python") -Description "Bundled Python runtime directory"
-  Assert-PathMissing -PathValue (Join-Path $PathValue "resources/backend/app") -Description "Bundled backend app directory"
+  $pythonRuntimePath = Join-Path $PathValue "resources/backend/python"
+  $backendAppPath = Join-Path $PathValue "resources/backend/app"
+  if ($manifest.bundled_python -eq $true) {
+    Assert-DirectoryHasFiles -PathValue $pythonRuntimePath -Description "Bundled Python runtime directory"
+    Assert-DirectoryHasFiles -PathValue $backendAppPath -Description "Bundled backend app directory"
+  }
+  else {
+    Assert-PathMissing -PathValue $pythonRuntimePath -Description "Bundled Python runtime directory"
+    Assert-PathMissing -PathValue $backendAppPath -Description "Bundled backend app directory"
+  }
 }
 
 function Assert-NoRuntimeStateInPackage {
@@ -597,8 +616,8 @@ function Assert-PackagedPreviewStructure {
   Assert-PackageManifest -ManifestPath (Join-Path $PathValue "resources/app/package.json")
   Assert-PackagedCsp -IndexPath (Join-Path $PathValue "resources/app/dist/index.html")
   Assert-PackagedElectronSecurityFiles -PathValue $PathValue
-  Assert-BackendRuntimeLayoutManifest -PathValue $PathValue
-  Assert-ReleaseManifest -PathValue $PathValue
+  $releaseManifest = Assert-ReleaseManifest -PathValue $PathValue
+  Assert-BackendRuntimeLayoutManifest -PathValue $PathValue -ReleaseManifest $releaseManifest
   Assert-PackagedReadme -ReadmePath (Join-Path $PathValue "README.txt")
   Assert-NoRuntimeStateInPackage -PathValue $PathValue
 
