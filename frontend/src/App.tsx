@@ -1,6 +1,7 @@
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   Database,
   FileSearch,
   FolderOpen,
@@ -10,7 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ChronicleApiClient } from "./api/client";
 import { AnalyticsDashboard } from "./components/AnalyticsDashboard";
@@ -27,7 +28,11 @@ import {
 import { GraphIndexPanel } from "./components/GraphIndexPanel";
 import { ReportGenerationPanel } from "./components/ReportGenerationPanel";
 import { SemanticSearchPanel } from "./components/SemanticSearchPanel";
-import { type EventDetailState, useEventSelection } from "./hooks/useEventSelection";
+import {
+  type EventDetailState,
+  type EventSelectionOrigin,
+  useEventSelection,
+} from "./hooks/useEventSelection";
 import type {
   AnalyticsTimeline,
   BrowserProfileCandidate,
@@ -94,8 +99,10 @@ export function App() {
   const nativePickerAvailable = Boolean(window.chroniclex?.selectDirectory);
   const pageRequestSeqRef = useRef(0);
   const pageAbortControllerRef = useRef<AbortController | null>(null);
+  const eventDetailRef = useRef<HTMLDivElement | null>(null);
   const {
     selectedEventId,
+    selectionOrigin,
     detailState,
     selectEvent,
     seedInitialSelection,
@@ -107,6 +114,30 @@ export function App() {
       events.some((event) => event.id === detailState.event.id),
     [detailState, events],
   );
+
+  const handleSelectEventFromOrigin = useCallback(
+    (eventId: string, origin: EventSelectionOrigin, cachedEvent?: LifeEvent) => {
+      selectEvent(eventId, origin, cachedEvent ?? null);
+      const detailElement = eventDetailRef.current;
+      if (detailElement) {
+        detailElement.scrollIntoView({ behavior: "smooth", block: "start" });
+        detailElement.focus({ preventScroll: true });
+      }
+    },
+    [selectEvent],
+  );
+
+  const handleReturnToOrigin = useCallback(() => {
+    const targetId = selectionOrigin?.returnTargetId;
+    if (!targetId) {
+      return;
+    }
+    const targetElement = document.getElementById(targetId);
+    if (targetElement) {
+      targetElement.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetElement.focus({ preventScroll: true });
+    }
+  }, [selectionOrigin]);
 
   useEffect(() => {
     let mounted = true;
@@ -692,14 +723,23 @@ export function App() {
           onRefresh={() => void loadAnalyticsTimeline()}
         />
 
-        <SemanticSearchPanel client={client} />
+        <SemanticSearchPanel
+          client={client}
+          onSelectEvent={handleSelectEventFromOrigin}
+          selectedEventId={selectedEventId}
+        />
 
         <GraphIndexPanel
           client={client}
           refreshKey={`${summary.events}:${summary.entities}:${summary.relationships}`}
         />
 
-        <ReportGenerationPanel client={client} onPersisted={refreshAfterReportGeneration} />
+        <ReportGenerationPanel
+          client={client}
+          onPersisted={refreshAfterReportGeneration}
+          onSelectEvent={handleSelectEventFromOrigin}
+          selectedEventId={selectedEventId}
+        />
 
         <section className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr]">
           <EventBrowser
@@ -721,9 +761,12 @@ export function App() {
             onSelect={(eventId) => selectEvent(eventId, null)}
           />
           <EventDetail
+            detailRef={eventDetailRef}
             detailState={detailState}
             isInCurrentPage={selectedEventInCurrentPage}
             onRetry={retryEventDetail}
+            onReturnToOrigin={handleReturnToOrigin}
+            selectionOrigin={selectionOrigin}
           />
         </section>
       </section>
@@ -732,17 +775,33 @@ export function App() {
 }
 
 function EventDetail({
+  detailRef,
   detailState,
+  selectionOrigin,
   isInCurrentPage,
   onRetry,
+  onReturnToOrigin,
 }: {
+  detailRef: RefObject<HTMLDivElement>;
   detailState: EventDetailState;
+  selectionOrigin: EventSelectionOrigin | null;
   isInCurrentPage: boolean;
   onRetry: () => void;
+  onReturnToOrigin: () => void;
 }) {
+  const originBanner =
+    selectionOrigin && selectionOrigin.source !== "event_browser" ? (
+      <SelectionOriginBanner onReturn={onReturnToOrigin} origin={selectionOrigin} />
+    ) : null;
+
   if (detailState.status === "idle") {
     return (
-      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6" id="event-detail-panel">
+      <div
+        className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
         <h2 className="text-2xl font-semibold">Event detail</h2>
         <p className="mt-3 text-sm text-slate-400">
           Select or collect an event to inspect its source, graph entities, relationships, and
@@ -754,13 +813,20 @@ function EventDetail({
 
   if (detailState.status === "loading") {
     return (
-      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6" id="event-detail-panel">
+      <div
+        className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
+        {originBanner}
         <div className="flex items-center gap-3 text-cyan-200">
           <Loader2 className="animate-spin" size={20} />
           <h2 className="text-2xl font-semibold text-slate-100">Loading event detail</h2>
         </div>
         <p className="mt-3 break-all text-sm text-slate-400">
-          Fetching full evidence for event ID <span className="font-mono text-slate-200">{detailState.eventId}</span>...
+          Fetching full evidence for event ID{" "}
+          <span className="font-mono text-slate-200">{detailState.eventId}</span>...
         </p>
       </div>
     );
@@ -768,7 +834,13 @@ function EventDetail({
 
   if (detailState.status === "not_found") {
     return (
-      <div className="rounded-3xl border border-amber-300/30 bg-amber-300/10 p-6" id="event-detail-panel">
+      <div
+        className="rounded-3xl border border-amber-300/30 bg-amber-300/10 p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
+        {originBanner}
         <div className="flex items-center gap-3 text-amber-200">
           <AlertTriangle size={20} />
           <h2 className="text-2xl font-semibold text-amber-50">Event not found (404)</h2>
@@ -783,7 +855,13 @@ function EventDetail({
 
   if (detailState.status === "error") {
     return (
-      <div className="rounded-3xl border border-rose-300/30 bg-rose-300/10 p-6" id="event-detail-panel">
+      <div
+        className="rounded-3xl border border-rose-300/30 bg-rose-300/10 p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
+        {originBanner}
         <div className="flex items-center gap-3 text-rose-200">
           <AlertTriangle size={20} />
           <h2 className="text-2xl font-semibold text-rose-50">Unable to load event detail</h2>
@@ -807,7 +885,13 @@ function EventDetail({
   const event = detailState.event;
   const privacyNotes = privacyNotesForEvent(event);
   return (
-    <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6" id="event-detail-panel">
+    <div
+      className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+      id="event-detail-panel"
+      ref={detailRef}
+      tabIndex={-1}
+    >
+      {originBanner}
       {!isInCurrentPage ? (
         <div className="mb-4 rounded-2xl border border-cyan-300/25 bg-cyan-300/10 px-4 py-3 text-xs text-cyan-100">
           This event is outside the current list page or active filters. The event list stays in
@@ -885,6 +969,32 @@ function EventDetail({
       <DetailCard className="mt-4" title="Collector metadata">
         <JsonBlock value={event.metadata} />
       </DetailCard>
+    </div>
+  );
+}
+
+function SelectionOriginBanner({
+  origin,
+  onReturn,
+}: {
+  origin: EventSelectionOrigin;
+  onReturn: () => void;
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-xs text-slate-200">
+      <span className="min-w-0 truncate" title={origin.label}>
+        Opened from: <span className="font-semibold text-cyan-100">{origin.label}</span>
+      </span>
+      {origin.returnTargetId ? (
+        <button
+          className="inline-flex items-center gap-1.5 rounded-2xl border border-cyan-300/40 px-3 py-1.5 font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+          onClick={onReturn}
+          type="button"
+        >
+          <ArrowLeft size={14} />
+          {origin.returnLabel ?? "Back to source"}
+        </button>
+      ) : null}
     </div>
   );
 }
