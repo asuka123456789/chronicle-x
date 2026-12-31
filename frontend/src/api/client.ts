@@ -20,10 +20,27 @@ import type {
 
 const DEFAULT_API_BASE_URL = "http://127.0.0.1:8000";
 
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly statusText: string;
+  readonly body: string;
+
+  constructor(status: number, statusText: string, body: string) {
+    super(`${status} ${statusText}: ${body}`);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.statusText = statusText;
+    this.body = body;
+  }
+}
+
 export class ChronicleApiClient {
   private readonly baseUrl: string;
 
-  constructor(baseUrl = window.chroniclex?.apiBaseUrl ?? DEFAULT_API_BASE_URL) {
+  constructor(
+    baseUrl = (typeof window !== "undefined" ? window.chroniclex?.apiBaseUrl : undefined) ??
+      DEFAULT_API_BASE_URL,
+  ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
 
@@ -95,7 +112,12 @@ export class ChronicleApiClient {
     return this.request<LifeEvent[]>(`/events?${params.toString()}`);
   }
 
-  async searchEvents(limit = 20, offset = 0, filters: EventFilters = {}): Promise<EventPage> {
+  async searchEvents(
+    limit = 20,
+    offset = 0,
+    filters: EventFilters = {},
+    signal?: AbortSignal,
+  ): Promise<EventPage> {
     const params = new URLSearchParams({
       limit: String(limit),
       offset: String(offset),
@@ -109,11 +131,17 @@ export class ChronicleApiClient {
     }
     appendOptionalParam(params, "occurred_after", filters.occurredAfter);
     appendOptionalParam(params, "occurred_before", filters.occurredBefore);
-    return this.request<EventPage>(`/events/search?${params.toString()}`);
+    return this.request<EventPage>(
+      `/events/search?${params.toString()}`,
+      signal ? { signal } : undefined,
+    );
   }
 
-  async event(eventId: string): Promise<LifeEvent> {
-    return this.request<LifeEvent>(`/events/${encodeURIComponent(eventId)}`);
+  async event(eventId: string, signal?: AbortSignal): Promise<LifeEvent> {
+    return this.request<LifeEvent>(
+      `/events/${encodeURIComponent(eventId)}`,
+      signal ? { signal } : undefined,
+    );
   }
 
   async analyticsTimeline(
@@ -222,7 +250,7 @@ export class ChronicleApiClient {
     const response = await fetch(`${this.baseUrl}${path}`, init);
     if (!response.ok) {
       const body = await response.text();
-      throw new Error(`${response.status} ${response.statusText}: ${body}`);
+      throw new ApiRequestError(response.status, response.statusText, body);
     }
     return (await response.json()) as T;
   }
