@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -189,7 +189,17 @@ class EventRepository:
     def query_events(self, query: EventQuery) -> tuple[LifeEvent, ...]:
         """Return events matching `query` with deterministic ordering and pagination."""
 
-        statement = _event_statement(query)
+        occurred_order = (
+            EventRecord.occurred_at.desc() if query.descending else EventRecord.occurred_at.asc()
+        )
+        statement = (
+            select(EventRecord)
+            .where(*_event_filters(query))
+            .order_by(occurred_order, EventRecord.id.asc())
+            .offset(query.offset)
+        )
+        if query.limit is not None:
+            statement = statement.limit(query.limit)
         with self._sessions() as session:
             records = session.execute(statement).scalars().all()
         return tuple(LifeEvent.from_dict(record.payload) for record in records)
@@ -197,7 +207,11 @@ class EventRepository:
     def count_events(self, query: EventQuery | None = None) -> int:
         """Count events matching `query` filters, ignoring its pagination window."""
 
-        statement = _count_statement(query or EventQuery(limit=None))
+        statement = (
+            select(func.count())
+            .select_from(EventRecord)
+            .where(*_event_filters(query or EventQuery(limit=None)))
+        )
         with self._sessions() as session:
             return int(session.scalar(statement) or 0)
 
@@ -389,25 +403,6 @@ def _event_filters(query: EventQuery) -> tuple[ColumnElement[bool], ...]:
     if query.occurred_before is not None:
         filters.append(EventRecord.occurred_at <= query.occurred_before)
     return tuple(filters)
-
-
-def _event_statement(query: EventQuery) -> Select[tuple[EventRecord]]:
-    occurred_order = (
-        EventRecord.occurred_at.desc() if query.descending else EventRecord.occurred_at.asc()
-    )
-    statement: Select[tuple[EventRecord]] = (
-        select(EventRecord)
-        .where(*_event_filters(query))
-        .order_by(occurred_order, EventRecord.id.asc())
-        .offset(query.offset)
-    )
-    if query.limit is not None:
-        statement = statement.limit(query.limit)
-    return statement
-
-
-def _count_statement(query: EventQuery) -> Select[tuple[int]]:
-    return select(func.count()).select_from(EventRecord).where(*_event_filters(query))
 
 
 def _event_touches_entity_filter(
