@@ -1,18 +1,25 @@
-﻿import { Loader2, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, Loader2, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 
 import type { ChronicleApiClient } from "../api/client";
+import type { EventSelectionOrigin } from "../hooks/useEventSelection";
 import type { JsonValue, SemanticDocumentPreviewGate, SemanticSearchResponse } from "../types";
 import { formatConfidence, formatDate } from "../utils/formatters";
 
 type SemanticSearchPanelProps = {
   client: ChronicleApiClient;
+  selectedEventId?: string | null;
+  onSelectEvent?: (eventId: string, origin: EventSelectionOrigin) => void;
 };
 
 const DEFAULT_LIMIT = 8;
 const DEFAULT_MIN_SCORE = 0.05;
 
-export function SemanticSearchPanel({ client }: SemanticSearchPanelProps) {
+export function SemanticSearchPanel({
+  client,
+  selectedEventId = null,
+  onSelectEvent,
+}: SemanticSearchPanelProps) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
@@ -190,47 +197,83 @@ export function SemanticSearchPanel({ client }: SemanticSearchPanelProps) {
       ) : null}
 
       <div className="mt-5 space-y-3">
-        {result?.results.map((hit) => (
-          <article className="rounded-2xl border border-white/10 bg-slate-950/70 p-4" key={hit.event_id}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-cyan-100">
-                    {hit.event_type}
+        {result?.results.map((hit) => {
+          const anchorId = semanticSearchHitAnchorId(hit.event_id);
+          const isSelected = hit.event_id === selectedEventId;
+          return (
+            <article
+              className={`rounded-2xl border p-4 transition focus:outline-none focus:ring-2 focus:ring-cyan-300/60 ${
+                isSelected
+                  ? "border-cyan-300/50 bg-cyan-300/10"
+                  : "border-white/10 bg-slate-950/70"
+              }`}
+              id={anchorId}
+              key={hit.event_id}
+              tabIndex={-1}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-cyan-100">
+                      {hit.event_type}
+                    </span>
+                    <span className="text-xs text-slate-500">{formatDate(hit.occurred_at)}</span>
+                  </div>
+                  <h3 className="mt-3 font-semibold text-slate-100">{hit.title}</h3>
+                  <p className="mt-2 text-sm text-slate-400">{hit.summary}</p>
+                </div>
+                <div className="rounded-2xl bg-cyan-300/10 px-4 py-3 text-right">
+                  <div className="text-xs uppercase tracking-[0.16em] text-cyan-200">Score</div>
+                  <div className="mt-1 text-lg font-semibold text-cyan-50">
+                    {(hit.score * 100).toFixed(1)}%
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                <ResultDatum label="Collector" value={hit.source.collector} />
+                <ResultDatum label="Event confidence" value={formatConfidence(hit.event_confidence)} />
+                <ResultDatum
+                  label="Source IDs"
+                  value={hit.source_event_ids.length.toLocaleString()}
+                />
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2 text-xs text-slate-300">
+                {hit.indexed_fields.map((field) => (
+                  <span className="rounded-full border border-white/10 px-3 py-1" key={field}>
+                    {field}
                   </span>
-                  <span className="text-xs text-slate-500">{formatDate(hit.occurred_at)}</span>
-                </div>
-                <h3 className="mt-3 font-semibold text-slate-100">{hit.title}</h3>
-                <p className="mt-2 text-sm text-slate-400">{hit.summary}</p>
+                ))}
               </div>
-              <div className="rounded-2xl bg-cyan-300/10 px-4 py-3 text-right">
-                <div className="text-xs uppercase tracking-[0.16em] text-cyan-200">Score</div>
-                <div className="mt-1 text-lg font-semibold text-cyan-50">
-                  {(hit.score * 100).toFixed(1)}%
+
+              <PreviewGateBadge gate={hit.safety.document_preview_gate} />
+
+              {onSelectEvent ? (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+                  <span className="truncate font-mono text-xs text-slate-400" title={hit.event_id}>
+                    Event ID: {hit.event_id}
+                  </span>
+                  <button
+                    className="inline-flex items-center gap-1.5 rounded-2xl border border-cyan-300/40 px-3.5 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+                    onClick={() =>
+                      onSelectEvent(hit.event_id, {
+                        source: "semantic_search",
+                        label: `Semantic search · ${hit.title}`,
+                        returnLabel: "Back to semantic search",
+                        returnTargetId: anchorId,
+                      })
+                    }
+                    type="button"
+                  >
+                    {isSelected ? "Inspecting source event" : "Inspect source event"}
+                    <ArrowUpRight size={14} />
+                  </button>
                 </div>
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-3 md:grid-cols-3">
-              <ResultDatum label="Collector" value={hit.source.collector} />
-              <ResultDatum label="Event confidence" value={formatConfidence(hit.event_confidence)} />
-              <ResultDatum
-                label="Source IDs"
-                value={hit.source_event_ids.length.toLocaleString()}
-              />
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2 text-xs text-slate-300">
-              {hit.indexed_fields.map((field) => (
-                <span className="rounded-full border border-white/10 px-3 py-1" key={field}>
-                  {field}
-                </span>
-              ))}
-            </div>
-
-            <PreviewGateBadge gate={hit.safety.document_preview_gate} />
-          </article>
-        ))}
+              ) : null}
+            </article>
+          );
+        })}
       </div>
     </section>
   );
@@ -324,4 +367,8 @@ function clampScore(value: number) {
     return 0;
   }
   return Math.min(1, Math.max(0, value));
+}
+
+function semanticSearchHitAnchorId(eventId: string) {
+  return `semantic-hit-${eventId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 }

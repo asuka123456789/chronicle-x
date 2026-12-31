@@ -1,19 +1,29 @@
-import { FileText, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowUpRight, FileText, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import type { ChronicleApiClient } from "../api/client";
+import type { EventSelectionOrigin } from "../hooks/useEventSelection";
 import type {
   GeneratedReport,
   JsonValue,
+  LifeEvent,
   ReportCitation,
   ReportGenerationResponse,
   ReportOmission,
 } from "../types";
 import { formatConfidence, formatDate } from "../utils/formatters";
 
+type ReportSelectHandler = (
+  eventId: string,
+  origin: EventSelectionOrigin,
+  cachedEvent?: LifeEvent,
+) => void;
+
 type ReportGenerationPanelProps = {
   client: ChronicleApiClient;
   onPersisted?: (response: ReportGenerationResponse) => Promise<void> | void;
+  selectedEventId?: string | null;
+  onSelectEvent?: ReportSelectHandler;
 };
 
 const DEFAULT_MAX_CITATIONS = 40;
@@ -23,6 +33,8 @@ const DEFAULT_PREVIEW_EXCERPT_CHARS = 240;
 export function ReportGenerationPanel({
   client,
   onPersisted,
+  selectedEventId = null,
+  onSelectEvent,
 }: ReportGenerationPanelProps) {
   const [title, setTitle] = useState("");
   const [maxCitations, setMaxCitations] = useState(DEFAULT_MAX_CITATIONS);
@@ -192,18 +204,66 @@ export function ReportGenerationPanel({
         </ul>
       ) : null}
 
-      {report ? <ReportPreview report={report} /> : null}
+      {report ? (
+        <ReportPreview
+          onSelectEvent={onSelectEvent}
+          report={report}
+          selectedEventId={selectedEventId}
+        />
+      ) : null}
 
       {result?.events_persisted ? (
-        <p className="mt-4 rounded-2xl border border-emerald-300/30 bg-emerald-300/10 p-4 text-sm text-emerald-100">
-          Persisted NarrativeGenerated event: {result.narrative_event.id}
-        </p>
+        <div
+          className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-sm text-emerald-100 transition focus:outline-none focus:ring-2 focus:ring-cyan-300/60 ${
+            selectedEventId === result.narrative_event.id
+              ? "border-cyan-300/50 bg-cyan-300/10"
+              : "border-emerald-300/30 bg-emerald-300/10"
+          }`}
+          id={reportPersistedAnchorId(result.narrative_event.id)}
+          tabIndex={-1}
+        >
+          <p className="break-all">
+            Persisted NarrativeGenerated event:{" "}
+            <span className="font-mono">{result.narrative_event.id}</span>
+          </p>
+          {onSelectEvent ? (
+            <button
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-200/40 px-3.5 py-1.5 text-xs font-semibold text-emerald-50 transition hover:bg-emerald-200/10"
+              onClick={() =>
+                onSelectEvent(
+                  result.narrative_event.id,
+                  {
+                    source: "report_narrative",
+                    label: "Persisted narrative report",
+                    returnLabel: "Back to persisted report",
+                    returnTargetId: reportPersistedAnchorId(result.narrative_event.id),
+                  },
+                  result.narrative_event,
+                )
+              }
+              type="button"
+            >
+              {selectedEventId === result.narrative_event.id
+                ? "Inspecting persisted event"
+                : "Inspect persisted event"}
+              <ArrowUpRight size={14} />
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );
 }
 
-function ReportPreview({ report }: { report: GeneratedReport }) {
+function ReportPreview({
+  report,
+  selectedEventId,
+  onSelectEvent,
+}: {
+  report: GeneratedReport;
+  selectedEventId: string | null;
+  onSelectEvent?: ReportSelectHandler;
+}) {
   return (
     <div className="mt-5 grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
       <article className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
@@ -234,7 +294,12 @@ function ReportPreview({ report }: { report: GeneratedReport }) {
           ) : (
             <div className="mt-3 space-y-3">
               {report.citations.map((citation) => (
-                <CitationCard citation={citation} key={citation.key} />
+                <CitationCard
+                  citation={citation}
+                  key={citation.key}
+                  onSelectEvent={onSelectEvent}
+                  selected={citation.event_id === selectedEventId}
+                />
               ))}
             </div>
           )}
@@ -250,8 +315,11 @@ function ReportPreview({ report }: { report: GeneratedReport }) {
             <div className="mt-3 space-y-3">
               {report.omissions.map((omission, index) => (
                 <OmissionCard
+                  index={index}
                   key={`${omission.kind}-${omission.reason}-${omission.event_id ?? index}`}
                   omission={omission}
+                  onSelectEvent={onSelectEvent}
+                  selected={Boolean(omission.event_id && omission.event_id === selectedEventId)}
                 />
               ))}
             </div>
@@ -262,17 +330,51 @@ function ReportPreview({ report }: { report: GeneratedReport }) {
   );
 }
 
-function CitationCard({ citation }: { citation: ReportCitation }) {
+function CitationCard({
+  citation,
+  selected,
+  onSelectEvent,
+}: {
+  citation: ReportCitation;
+  selected: boolean;
+  onSelectEvent?: ReportSelectHandler;
+}) {
+  const anchorId = reportCitationAnchorId(citation.key);
   return (
-    <article className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-cyan-300/10 px-3 py-1 text-xs font-semibold text-cyan-100">
-          {citation.key}
-        </span>
-        <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-slate-300">
-          {citation.event_type}
-        </span>
-        <span className="text-xs text-slate-500">{formatDate(citation.occurred_at)}</span>
+    <article
+      className={`rounded-2xl border p-3 text-sm transition focus:outline-none focus:ring-2 focus:ring-cyan-300/60 ${
+        selected ? "border-cyan-300/50 bg-cyan-300/10" : "border-white/10 bg-white/[0.03]"
+      }`}
+      id={anchorId}
+      tabIndex={-1}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-cyan-300/10 px-3 py-1 text-xs font-semibold text-cyan-100">
+            {citation.key}
+          </span>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-slate-300">
+            {citation.event_type}
+          </span>
+          <span className="text-xs text-slate-500">{formatDate(citation.occurred_at)}</span>
+        </div>
+        {onSelectEvent ? (
+          <button
+            className="inline-flex items-center gap-1 rounded-2xl border border-cyan-300/40 px-3 py-1 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+            onClick={() =>
+              onSelectEvent(citation.event_id, {
+                source: "report_citation",
+                label: `Report citation ${citation.key}`,
+                returnLabel: `Back to citation ${citation.key}`,
+                returnTargetId: anchorId,
+              })
+            }
+            type="button"
+          >
+            {selected ? "Inspecting" : "Inspect source event"}
+            <ArrowUpRight size={13} />
+          </button>
+        ) : null}
       </div>
       <h4 className="mt-3 font-semibold text-slate-100">{citation.title}</h4>
       <p className="mt-2 text-xs text-slate-400">{citation.summary}</p>
@@ -288,17 +390,54 @@ function CitationCard({ citation }: { citation: ReportCitation }) {
   );
 }
 
-function OmissionCard({ omission }: { omission: ReportOmission }) {
+function OmissionCard({
+  omission,
+  index,
+  selected,
+  onSelectEvent,
+}: {
+  omission: ReportOmission;
+  index: number;
+  selected: boolean;
+  onSelectEvent?: ReportSelectHandler;
+}) {
+  const omissionEventId = omission.event_id;
+  const anchorId = omissionEventId ? reportOmissionAnchorId(omissionEventId, index) : undefined;
   return (
-    <article className="rounded-2xl border border-amber-300/20 bg-amber-300/10 p-3 text-sm text-amber-50">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-amber-300/10 px-3 py-1 text-xs font-semibold">
-          {omission.kind}
-        </span>
-        <span className="text-xs text-amber-100">{omission.reason}</span>
+    <article
+      className={`rounded-2xl border p-3 text-sm text-amber-50 transition focus:outline-none focus:ring-2 focus:ring-cyan-300/60 ${
+        selected ? "border-cyan-300/50 bg-cyan-300/10" : "border-amber-300/20 bg-amber-300/10"
+      }`}
+      id={anchorId}
+      tabIndex={anchorId ? -1 : undefined}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-amber-300/10 px-3 py-1 text-xs font-semibold">
+            {omission.kind}
+          </span>
+          <span className="text-xs text-amber-100">{omission.reason}</span>
+        </div>
+        {omissionEventId && anchorId && onSelectEvent ? (
+          <button
+            className="inline-flex items-center gap-1 rounded-2xl border border-amber-200/40 px-3 py-1 text-xs font-semibold text-amber-50 transition hover:bg-amber-200/10"
+            onClick={() =>
+              onSelectEvent(omissionEventId, {
+                source: "report_omission",
+                label: `Report omission (${omission.kind})`,
+                returnLabel: "Back to report omission",
+                returnTargetId: anchorId,
+              })
+            }
+            type="button"
+          >
+            {selected ? "Inspecting" : "Inspect source event"}
+            <ArrowUpRight size={13} />
+          </button>
+        ) : null}
       </div>
-      {omission.event_id ? (
-        <p className="mt-2 break-words text-xs text-slate-300">Event: {omission.event_id}</p>
+      {omissionEventId ? (
+        <p className="mt-2 break-words text-xs text-slate-300">Event: {omissionEventId}</p>
       ) : null}
       {Object.keys(omission.details).length > 0 ? (
         <pre className="mt-2 max-h-32 overflow-auto rounded-2xl bg-slate-950/70 p-3 text-xs text-slate-300">
@@ -391,4 +530,20 @@ function clampInteger(value: number, min: number, max: number) {
     return min;
   }
   return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function sanitizeAnchorSegment(value: string) {
+  return value.replace(/[^A-Za-z0-9_-]/g, "_");
+}
+
+function reportCitationAnchorId(citationKey: string) {
+  return `report-citation-${sanitizeAnchorSegment(citationKey)}`;
+}
+
+function reportOmissionAnchorId(eventId: string, index: number) {
+  return `report-omission-${index}-${sanitizeAnchorSegment(eventId)}`;
+}
+
+function reportPersistedAnchorId(eventId: string) {
+  return `report-persisted-${sanitizeAnchorSegment(eventId)}`;
 }

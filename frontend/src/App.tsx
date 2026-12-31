@@ -1,14 +1,17 @@
-﻿import {
+import {
   Activity,
+  AlertTriangle,
+  ArrowLeft,
   Database,
   FileSearch,
   FolderOpen,
   GitBranch,
   Loader2,
   Network,
+  RefreshCw,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ChronicleApiClient } from "./api/client";
 import { AnalyticsDashboard } from "./components/AnalyticsDashboard";
@@ -25,6 +28,11 @@ import {
 import { GraphIndexPanel } from "./components/GraphIndexPanel";
 import { ReportGenerationPanel } from "./components/ReportGenerationPanel";
 import { SemanticSearchPanel } from "./components/SemanticSearchPanel";
+import {
+  type EventDetailState,
+  type EventSelectionOrigin,
+  useEventSelection,
+} from "./hooks/useEventSelection";
 import type {
   AnalyticsTimeline,
   BrowserProfileCandidate,
@@ -62,7 +70,6 @@ export function App() {
   const [collectors, setCollectors] = useState<CollectorManifest[]>([]);
   const [summary, setSummary] = useState<GraphSummary>({ events: 0, entities: 0, relationships: 0 });
   const [events, setEvents] = useState<LifeEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [eventFilters, setEventFilters] = useState<EventFilters>(DEFAULT_EVENT_FILTERS);
   const [eventFilterDraft, setEventFilterDraft] = useState<EventFilters>(DEFAULT_EVENT_FILTERS);
   const [eventOffset, setEventOffset] = useState(0);
@@ -90,13 +97,51 @@ export function App() {
 
   const isScanBusy = scanState === "selecting" || scanState === "queued" || scanState === "running";
   const nativePickerAvailable = Boolean(window.chroniclex?.selectDirectory);
-  const selectedEvent = useMemo(
-    () => events.find((event) => event.id === selectedEventId) ?? events[0] ?? null,
-    [events, selectedEventId],
+  const pageRequestSeqRef = useRef(0);
+  const pageAbortControllerRef = useRef<AbortController | null>(null);
+  const eventDetailRef = useRef<HTMLDivElement | null>(null);
+  const {
+    selectedEventId,
+    selectionOrigin,
+    detailState,
+    selectEvent,
+    seedInitialSelection,
+    retry: retryEventDetail,
+  } = useEventSelection(client, events);
+  const selectedEventInCurrentPage = useMemo(
+    () =>
+      detailState.status === "ready" &&
+      events.some((event) => event.id === detailState.event.id),
+    [detailState, events],
   );
+
+  const handleSelectEventFromOrigin = useCallback(
+    (eventId: string, origin: EventSelectionOrigin, cachedEvent?: LifeEvent) => {
+      selectEvent(eventId, origin, cachedEvent ?? null);
+      const detailElement = eventDetailRef.current;
+      if (detailElement) {
+        detailElement.scrollIntoView({ behavior: "smooth", block: "start" });
+        detailElement.focus({ preventScroll: true });
+      }
+    },
+    [selectEvent],
+  );
+
+  const handleReturnToOrigin = useCallback(() => {
+    const targetId = selectionOrigin?.returnTargetId;
+    if (!targetId) {
+      return;
+    }
+    const targetElement = document.getElementById(targetId);
+    if (targetElement) {
+      targetElement.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetElement.focus({ preventScroll: true });
+    }
+  }, [selectionOrigin]);
 
   useEffect(() => {
     let mounted = true;
+    const initialAbortController = new AbortController();
     setState("loading");
     setAnalyticsLoading(true);
     setAnalyticsError(null);
@@ -104,7 +149,7 @@ export function App() {
       client.health(),
       client.collectors(),
       client.graphSummary(),
-      client.searchEvents(EVENT_PAGE_SIZE, 0, DEFAULT_EVENT_FILTERS),
+      client.searchEvents(EVENT_PAGE_SIZE, 0, DEFAULT_EVENT_FILTERS, initialAbortController.signal),
     ])
       .then(([healthResponse, collectorResponse, graphResponse, eventPage]) => {
         if (!mounted) {
@@ -117,12 +162,12 @@ export function App() {
         setEventOffset(eventPage.offset);
         setEventTotal(eventPage.total);
         setEventHasMore(eventPage.has_more);
-        setSelectedEventId(eventPage.items[0]?.id ?? null);
+        seedInitialSelection(eventPage.items[0] ?? null);
         setState("ready");
         setMessage("Local API connected. Choose a root to scan.");
       })
       .catch((error: unknown) => {
-        if (!mounted) {
+        if (!mounted || isAbortError(error)) {
           return;
         }
         setState("error");
@@ -150,27 +195,49 @@ export function App() {
       });
     return () => {
       mounted = false;
+      initialAbortController.abort();
+      pageAbortControllerRef.current?.abort();
     };
-  }, [client]);
+  }, [client, seedInitialSelection]);
 
   async function loadEventPage(offset: number, filters: EventFilters) {
     const normalizedFilters = normalizeEventFilters(filters);
+    pageRequestSeqRef.current += 1;
+    const seq = pageRequestSeqRef.current;
+    pageAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    pageAbortControllerRef.current = controller;
+
     setEventsLoading(true);
     setEventsError(null);
     try {
-      const page = await client.searchEvents(EVENT_PAGE_SIZE, offset, normalizedFilters);
+      const page = await client.searchEvents(
+        EVENT_PAGE_SIZE,
+        offset,
+        normalizedFilters,
+        controller.signal,
+      );
+      if (seq !== pageRequestSeqRef.current || controller.signal.aborted) {
+        return;
+      }
       setEvents(page.items);
       setEventOffset(page.offset);
       setEventTotal(page.total);
       setEventHasMore(page.has_more);
       setEventFilters(normalizedFilters);
-      setSelectedEventId((current) =>
-        page.items.some((event) => event.id === current) ? current : page.items[0]?.id ?? null,
-      );
+      seedInitialSelection(page.items[0] ?? null);
     } catch (error: unknown) {
+      if (seq !== pageRequestSeqRef.current || controller.signal.aborted || isAbortError(error)) {
+        return;
+      }
       setEventsError(error instanceof Error ? error.message : "Unable to load events.");
     } finally {
-      setEventsLoading(false);
+      if (seq === pageRequestSeqRef.current) {
+        if (pageAbortControllerRef.current === controller) {
+          pageAbortControllerRef.current = null;
+        }
+        setEventsLoading(false);
+      }
     }
   }
 
@@ -656,14 +723,23 @@ export function App() {
           onRefresh={() => void loadAnalyticsTimeline()}
         />
 
-        <SemanticSearchPanel client={client} />
+        <SemanticSearchPanel
+          client={client}
+          onSelectEvent={handleSelectEventFromOrigin}
+          selectedEventId={selectedEventId}
+        />
 
         <GraphIndexPanel
           client={client}
           refreshKey={`${summary.events}:${summary.entities}:${summary.relationships}`}
         />
 
-        <ReportGenerationPanel client={client} onPersisted={refreshAfterReportGeneration} />
+        <ReportGenerationPanel
+          client={client}
+          onPersisted={refreshAfterReportGeneration}
+          onSelectEvent={handleSelectEventFromOrigin}
+          selectedEventId={selectedEventId}
+        />
 
         <section className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr]">
           <EventBrowser
@@ -677,24 +753,55 @@ export function App() {
             offset={eventOffset}
             total={eventTotal}
             error={eventsError}
-            selectedEventId={selectedEvent?.id ?? null}
+            selectedEventId={selectedEventId}
             onApplyFilters={() => void applyEventFilters()}
             onClearFilters={() => void clearEventFilters()}
             onFilterDraftChange={setEventFilterDraft}
             onPageChange={(nextOffset) => void loadEventPage(nextOffset, eventFilters)}
-            onSelect={setSelectedEventId}
+            onSelect={(eventId) => selectEvent(eventId, null)}
           />
-          <EventDetail event={selectedEvent} />
+          <EventDetail
+            detailRef={eventDetailRef}
+            detailState={detailState}
+            isInCurrentPage={selectedEventInCurrentPage}
+            onRetry={retryEventDetail}
+            onReturnToOrigin={handleReturnToOrigin}
+            selectionOrigin={selectionOrigin}
+          />
         </section>
       </section>
     </main>
   );
 }
 
-function EventDetail({ event }: { event: LifeEvent | null }) {
-  if (!event) {
+function EventDetail({
+  detailRef,
+  detailState,
+  selectionOrigin,
+  isInCurrentPage,
+  onRetry,
+  onReturnToOrigin,
+}: {
+  detailRef: RefObject<HTMLDivElement>;
+  detailState: EventDetailState;
+  selectionOrigin: EventSelectionOrigin | null;
+  isInCurrentPage: boolean;
+  onRetry: () => void;
+  onReturnToOrigin: () => void;
+}) {
+  const originBanner =
+    selectionOrigin && selectionOrigin.source !== "event_browser" ? (
+      <SelectionOriginBanner onReturn={onReturnToOrigin} origin={selectionOrigin} />
+    ) : null;
+
+  if (detailState.status === "idle") {
     return (
-      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6">
+      <div
+        className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
         <h2 className="text-2xl font-semibold">Event detail</h2>
         <p className="mt-3 text-sm text-slate-400">
           Select or collect an event to inspect its source, graph entities, relationships, and
@@ -704,9 +811,93 @@ function EventDetail({ event }: { event: LifeEvent | null }) {
     );
   }
 
+  if (detailState.status === "loading") {
+    return (
+      <div
+        className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
+        {originBanner}
+        <div className="flex items-center gap-3 text-cyan-200">
+          <Loader2 className="animate-spin" size={20} />
+          <h2 className="text-2xl font-semibold text-slate-100">Loading event detail</h2>
+        </div>
+        <p className="mt-3 break-all text-sm text-slate-400">
+          Fetching full evidence for event ID{" "}
+          <span className="font-mono text-slate-200">{detailState.eventId}</span>...
+        </p>
+      </div>
+    );
+  }
+
+  if (detailState.status === "not_found") {
+    return (
+      <div
+        className="rounded-3xl border border-amber-300/30 bg-amber-300/10 p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
+        {originBanner}
+        <div className="flex items-center gap-3 text-amber-200">
+          <AlertTriangle size={20} />
+          <h2 className="text-2xl font-semibold text-amber-50">Event not found (404)</h2>
+        </div>
+        <p className="mt-3 break-all text-sm text-amber-100">
+          No persisted event matched ID <span className="font-mono">{detailState.eventId}</span>.
+        </p>
+        <p className="mt-2 text-xs text-amber-200/80">{detailState.errorMessage}</p>
+      </div>
+    );
+  }
+
+  if (detailState.status === "error") {
+    return (
+      <div
+        className="rounded-3xl border border-rose-300/30 bg-rose-300/10 p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+        id="event-detail-panel"
+        ref={detailRef}
+        tabIndex={-1}
+      >
+        {originBanner}
+        <div className="flex items-center gap-3 text-rose-200">
+          <AlertTriangle size={20} />
+          <h2 className="text-2xl font-semibold text-rose-50">Unable to load event detail</h2>
+        </div>
+        <p className="mt-3 break-all text-sm text-rose-100">
+          Event ID: <span className="font-mono">{detailState.eventId}</span>
+        </p>
+        <p className="mt-2 text-sm text-rose-200">{detailState.errorMessage}</p>
+        <button
+          className="mt-4 inline-flex items-center gap-2 rounded-2xl border border-rose-200/40 px-4 py-2 text-sm font-semibold text-rose-50 transition hover:bg-rose-200/10"
+          onClick={onRetry}
+          type="button"
+        >
+          <RefreshCw size={15} />
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  const event = detailState.event;
   const privacyNotes = privacyNotesForEvent(event);
   return (
-    <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6">
+    <div
+      className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 focus:outline-none focus:ring-2 focus:ring-cyan-300/60"
+      id="event-detail-panel"
+      ref={detailRef}
+      tabIndex={-1}
+    >
+      {originBanner}
+      {!isInCurrentPage ? (
+        <div className="mb-4 rounded-2xl border border-cyan-300/25 bg-cyan-300/10 px-4 py-3 text-xs text-cyan-100">
+          This event is outside the current list page or active filters. The event list stays in
+          place while you inspect it.
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-cyan-300">{event.event_type}</p>
@@ -778,6 +969,32 @@ function EventDetail({ event }: { event: LifeEvent | null }) {
       <DetailCard className="mt-4" title="Collector metadata">
         <JsonBlock value={event.metadata} />
       </DetailCard>
+    </div>
+  );
+}
+
+function SelectionOriginBanner({
+  origin,
+  onReturn,
+}: {
+  origin: EventSelectionOrigin;
+  onReturn: () => void;
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-xs text-slate-200">
+      <span className="min-w-0 truncate" title={origin.label}>
+        Opened from: <span className="font-semibold text-cyan-100">{origin.label}</span>
+      </span>
+      {origin.returnTargetId ? (
+        <button
+          className="inline-flex items-center gap-1.5 rounded-2xl border border-cyan-300/40 px-3 py-1.5 font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+          onClick={onReturn}
+          type="button"
+        >
+          <ArrowLeft size={14} />
+          {origin.returnLabel ?? "Back to source"}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -998,4 +1215,8 @@ function collectionFromJob(job: ScanJob): CollectionResponse {
     warnings: job.warnings,
     stats: job.stats,
   };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }
